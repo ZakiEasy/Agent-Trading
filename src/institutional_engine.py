@@ -34,6 +34,7 @@ from src.market_data import (
     resolve_ticker_symbol,
     get_company_name,
     categorize_ticker,
+    calculate_qqe,
 )
 from src.sharia_screen import screen_ticker
 
@@ -1912,6 +1913,8 @@ def generate_8_step_protocol_analysis(sym, capital_total=None, force_refresh=Fal
     rsi_val, has_rsi_div, rsi_desc = calculate_rsi_and_divergences(
         df["Close"] if df is not None else pd.Series([50])
     )
+    qqe = calculate_qqe(df["Close"]) if df is not None else {"buy_signal": False, "qqe_line": 50, "smoothed_rsi": 50}
+    has_qqe_buy = qqe["buy_signal"]
     news_data = fetch_and_analyze_live_news(sym, company_name, pullback_pct, rsi_val)
     sentiment = compute_retail_sentiment_contrarian(df, info, rsi_val, pullback_pct)
     fibo = detect_fibonacci_confluence(df, curr_price)
@@ -1981,28 +1984,39 @@ def generate_8_step_protocol_analysis(sym, capital_total=None, force_refresh=Fal
         selected_method = "CLASSIC BREAKOUT"
         method_desc = f"CLASSIC BREAKOUT (H1/H4) : {order_flow.get('description', '')} — {breakout_info.get('breakout_desc', '')}"
 
-    # 8. Score de Confluence & Verdict Final
+    # 8. Score de Confluence & Verdict Final (Total: 10 points)
+    # Sharia est un filtre obligatoire (0 point dans le score)
     score = 0.0
-    if is_sharia:
-        score += 2.0
-    if trend_following_valid:
-        score += 1.5
+    
+    # Qualité du repli (Max 2.5)
     if pullback_valid and not news_data["has_structural_risk"]:
         score += 1.5
     if fibo["is_in_fibo_zone"]:
         score += 1.0
-    if order_flow["has_higher_lows"]:
+
+    # Technique / RSI (Max 3.5)
+    if trend_following_valid:
         score += 1.0
-    if has_breakout or has_rsi_div:
+    if has_rsi_div:
         score += 1.0
+    if has_breakout:
+        score += 0.5
+    if has_qqe_buy:
+        score += 1.0
+
+    # Volume / R:R / Signaux (Max 2.5)
     if has_sniper_signal or has_sneaky_signal:
-        score += 1.0
+        score += 1.5
     elif has_sniper_pending or has_sneaky_pending:
         score += 0.5
-    if macro_regime == "RISK-ON":
+    if order_flow["has_higher_lows"]:
         score += 1.0
-    elif macro_regime == "NEUTRE":
+
+    # Macro / Secteur (Max 1.5)
+    if macro_regime == "RISK-ON":
         score += 0.5
+    elif macro_regime == "NEUTRE":
+        score += 0.25
     if seasonality["status"] == "Favorable":
         score += 0.5
     if news_data["diagnostic"] == "SURRÉACTION CONJONCTURELLE":
