@@ -212,3 +212,8 @@ if TRADING212_ENVIRONMENT == "demo":
 else:
     TRADING212_BASE_URL = "https://live.trading212.com/api/v0"
 
+# ==============================================================================
+# --- 8. Notifications Telegram ---
+# ==============================================================================
+TELEGRAM_BOT_TOKEN = _clean_env("TELEGRAM_BOT_TOKEN", "")
+TELEGRAM_CHAT_ID = _clean_env("TELEGRAM_CHAT_ID", "")

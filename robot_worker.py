@@ -17,6 +17,7 @@ from src.db_connector import (
     purge_robot_logs,
 )
 from src.institutional_engine import generate_8_step_protocol_analysis
+from src.sniper_scale_engine import generate_sniper_scale_analysis
 from src.config import CAPITAL_REFERENCE_DEFAULT
 from src.paper_trading_engine import execute_paper_trade, update_paper_positions
 from src.market_data import fetch_market_data
@@ -63,19 +64,55 @@ def get_robot_mode():
     return "normal"
 
 
+def analyze_symbol_for_both_agents(sym):
+    """
+    Exécute l'analyse en concurrence pour les deux agents :
+      - Agent 1 : Sniper V1 (Strict 1 ATR SL)
+      - Agent 2 : Sniper & Scale (Hybride 3 Tranches & Macro SL)
+    """
+    sniper_res = None
+    scale_res = None
+
+    try:
+        sniper_res = generate_8_step_protocol_analysis(sym, CAPITAL_REFERENCE_DEFAULT)
+    except Exception as e:
+        logging.error(f"Erreur analyse Sniper Strict pour {sym} : {e}")
+
+    try:
+        scale_res = generate_sniper_scale_analysis(sym, CAPITAL_REFERENCE_DEFAULT)
+    except Exception as e:
+        logging.error(f"Erreur analyse Sniper & Scale pour {sym} : {e}")
+
+    return {
+        "symbol": sym,
+        "sniper": sniper_res,
+        "scale": scale_res,
+    }
+
+
 def run_scan():
-    logging.info("Lancement du scan du robot...")
+    logging.info("Lancement du scan du robot multi-agents (Agent 1: Sniper Strict | Agent 2: Sniper & Scale)...")
     try:
         watchlist = get_watchlist_symbols(only_active=True)
         
-        # Récupérer aussi les positions ouvertes en Paper Trading
+        # Récupérer les paires (symbole, stratégie) actives en Paper Trading
+        active_pairs = set()
         open_paper_symbols = []
         try:
             from src.db_connector import get_db_connection
             with get_db_connection() as conn:
                 with conn.cursor() as cur:
-                    cur.execute("SELECT DISTINCT symbol FROM public.paper_trading_positions WHERE status IN ('OPEN', 'TP1_HIT');")
-                    open_paper_symbols = [row[0] for row in cur.fetchall()]
+                    cur.execute("""
+                        SELECT DISTINCT symbol, strategy 
+                        FROM public.paper_trading_positions 
+                        WHERE status IN ('OPEN', 'OPEN_T1', 'T2_ACTIVE', 'T3_ACTIVE', 'TP1_HIT');
+                    """)
+                    for row in cur.fetchall():
+                        sym_row = row[0]
+                        strat_row = row[1] or "sniper_strict"
+                        active_pairs.add((sym_row, strat_row))
+                        open_paper_symbols.append(sym_row)
+            open_paper_symbols = list(set(open_paper_symbols))
         except Exception as e:
             logging.error(f"Erreur recup symbols paper trading: {e}")
 
@@ -85,7 +122,7 @@ def run_scan():
             logging.info("Watchlist et positions paper vides.")
             return
 
-        # --- PAPER TRADING UPDATE ---
+        # --- PAPER TRADING UPDATE (Prix de marché en temps réel) ---
         current_prices = {}
         for sym in all_symbols_to_fetch:
             try:
@@ -93,7 +130,7 @@ def run_scan():
                 if res and isinstance(res, tuple) and len(res) == 2:
                     _, data = res
                     if data is not None and hasattr(data, "empty") and not data.empty:
-                        current_prices[sym] = data.iloc[-1]["Close"]
+                        current_prices[sym] = float(data.iloc[-1]["Close"])
             except Exception as e:
                 logging.error(f"Erreur recup prix {sym}: {e}")
 
@@ -101,8 +138,6 @@ def run_scan():
             update_paper_positions(current_prices)
             # Update health status
             try:
-                import json
-
                 with open(
                     os.path.join(os.path.dirname(__file__), "paper_health.json"), "w"
                 ) as f:
@@ -110,6 +145,7 @@ def run_scan():
                         {
                             "last_execution": datetime.now(pytz.UTC).isoformat(),
                             "status": "operational",
+                            "agents": ["sniper_strict", "sniper_scale"],
                         },
                         f,
                     )
@@ -117,160 +153,254 @@ def run_scan():
                 pass
         except Exception as e_paper_update:
             logging.error(f"⚠️ Erreur MAJ Paper Trading: {e_paper_update}")
+
+        # --- TRADING 212 LIVE MONITORING (Hors Paper Trading) ---
+        try:
+            execution_engine.update_positions_monitoring(current_prices)
+        except Exception as e_t212_mon:
+            logging.error(f"⚠️ Erreur monitoring Trading 212: {e_t212_mon}")
+
         # ----------------------------
+        # FILTRE DES HORAIRES DE MARCHÉ RÉGULIERS (STRICT)
+        # ----------------------------
+        paris_tz = pytz.timezone('Europe/Paris')
+        now_paris = datetime.now(paris_tz)
+        is_weekend = now_paris.weekday() >= 5
+        is_nocturnal = now_paris.hour >= 22 or now_paris.hour < 8
+
+        if is_weekend:
+            logging.info(f"⏸️  Week-end ({now_paris.strftime('%A %H:%M CET')}) : Les marchés boursiers sont fermés. Scan ignoré.")
+            return
+
+        if is_nocturnal:
+            logging.info(f"🌙 Nuit ({now_paris.strftime('%H:%M CET')}) : Marchés fermés. Scan et ouvertures de trades ignorés jusqu'à 08h00 CET.")
+            return
+
+        from src.utils.market_utils import is_market_open
+        
+        valid_watchlist = []
+        for sym in watchlist:
+            if is_market_open(sym):
+                valid_watchlist.append(sym)
+            else:
+                logging.debug(f"⏭️  Scan ignoré pour {sym}: Marché actuellement fermé.")
+
+        if not valid_watchlist:
+            logging.info("Aucun actif de la watchlist n'a son marché actuellement ouvert.")
+            return
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
             future_to_sym = {
-                executor.submit(
-                    generate_8_step_protocol_analysis, sym, CAPITAL_REFERENCE_DEFAULT
-                ): sym
-                for sym in watchlist
+                executor.submit(analyze_symbol_for_both_agents, sym): sym
+                for sym in valid_watchlist
             }
-            for future in concurrent.futures.as_completed(future_to_sym, timeout=60):
+            for future in concurrent.futures.as_completed(future_to_sym, timeout=90):
                 try:
-                    analysis = future.result()
-                    if (
-                        not analysis
-                        or not isinstance(analysis, dict)
-                        or "error" in analysis
-                    ):
+                    res_dual = future.result()
+                    if not res_dual:
                         continue
 
-                    r_dict = {
-                        "symbol": analysis.get("symbol"),
-                        "name": analysis.get("name", analysis.get("symbol")),
-                        "category": analysis.get("category", "Autres"),
-                        "category_icon": analysis.get("category_icon", "📦"),
-                        "is_pea": analysis.get("is_pea", False),
-                        "account_type": analysis.get("account_type", "CTO (US)"),
-                        "sharia": analysis.get("sharia", "NON CONFORME"),
-                        "price": analysis.get("current_price", 0.0),
-                        "drop": analysis.get("drop", 0.0),
-                        "drop_nature": "SURRÉACTION CONJONCTURELLE"
-                        if analysis.get("pullback_valid")
-                        else "REPLI EN COURS",
-                        "avg_daily_volume": analysis.get("avg_daily_volume", 0.0),
-                        "has_min_liquidity": True,
-                        "sector_rel": "SURPERFORMANCE"
-                        if analysis.get("trend_following_valid")
-                        else "EN LIGNE",
-                        "sector_etf": "SPY",
-                        "rsi": analysis.get("rsi", 50.0),
-                        "rsi_divergence": analysis.get("rsi_divergence", "AUCUNE"),
-                        "confluence_score": analysis.get("confluence_score", 0),
-                        "verdict": analysis.get("verdict", "ÉVITER - HORS CRITÈRES"),
-                        "verdict_badge": analysis.get("verdict_badge", "badge-neutral"),
-                        "verdict_action": analysis.get("verdict_action", ""),
-                        "verdict_swing": analysis.get(
-                            "verdict_swing", analysis.get("verdict", "ÉVITER")
-                        ),
-                        "verdict_swing_badge": analysis.get(
-                            "verdict_swing_badge", "badge-neutral"
-                        ),
-                        "verdict_swing_action": analysis.get(
-                            "verdict_swing_action", ""
-                        ),
-                        "verdict_sniper": analysis.get(
-                            "verdict_sniper", "NON ÉLIGIBLE"
-                        ),
-                        "verdict_sniper_badge": analysis.get(
-                            "verdict_sniper_badge", "badge-neutral"
-                        ),
-                        "verdict_sniper_action": analysis.get(
-                            "verdict_sniper_action", ""
-                        ),
-                        "action_plan": analysis.get("action_plan", ""),
-                        "execution_timing": analysis.get("execution_timing"),
-                        "pricing_plan_sniper": analysis.get("pricing_plan_sniper"),
-                        "currency": analysis.get("currency", "EUR"),
-                    }
+                    sym = res_dual["symbol"]
+                    analysis_sniper = res_dual.get("sniper")
+                    analysis_scale = res_dual.get("scale")
 
-                    # Enregistrement systématique du scan (Option B)
-                    log_robot_scan_history(r_dict)
+                    # =========================================================
+                    # 1. ÉVALUATION AGENT 1 : SNIPER STRICT SL (V5)
+                    # =========================================================
+                    if analysis_sniper and isinstance(analysis_sniper, dict) and "error" not in analysis_sniper:
+                        r_dict = {
+                            "symbol": analysis_sniper.get("symbol"),
+                            "name": analysis_sniper.get("name", analysis_sniper.get("symbol")),
+                            "category": analysis_sniper.get("category", "Autres"),
+                            "category_icon": analysis_sniper.get("category_icon", "📦"),
+                            "is_pea": analysis_sniper.get("is_pea", False),
+                            "account_type": analysis_sniper.get("account_type", "CTO (US)"),
+                            "sharia": analysis_sniper.get("sharia", "NON CONFORME"),
+                            "price": analysis_sniper.get("current_price", 0.0),
+                            "drop": analysis_sniper.get("drop", 0.0),
+                            "drop_nature": "SURRÉACTION CONJONCTURELLE"
+                            if analysis_sniper.get("pullback_valid")
+                            else "REPLI EN COURS",
+                            "avg_daily_volume": analysis_sniper.get("avg_daily_volume", 0.0),
+                            "has_min_liquidity": True,
+                            "sector_rel": "SURPERFORMANCE"
+                            if analysis_sniper.get("trend_following_valid")
+                            else "EN LIGNE",
+                            "sector_etf": "SPY",
+                            "rsi": analysis_sniper.get("rsi", 50.0),
+                            "rsi_divergence": analysis_sniper.get("rsi_divergence", "AUCUNE"),
+                            "confluence_score": analysis_sniper.get("confluence_score", 0),
+                            "verdict": analysis_sniper.get("verdict", "ÉVITER - HORS CRITÈRES"),
+                            "verdict_badge": analysis_sniper.get("verdict_badge", "badge-neutral"),
+                            "verdict_action": analysis_sniper.get("verdict_action", ""),
+                            "verdict_swing": analysis_sniper.get(
+                                "verdict_swing", analysis_sniper.get("verdict", "ÉVITER")
+                            ),
+                            "verdict_swing_badge": analysis_sniper.get(
+                                "verdict_swing_badge", "badge-neutral"
+                            ),
+                            "verdict_swing_action": analysis_sniper.get(
+                                "verdict_swing_action", ""
+                            ),
+                            "verdict_sniper": analysis_sniper.get(
+                                "verdict_sniper", "NON ÉLIGIBLE"
+                            ),
+                            "verdict_sniper_badge": analysis_sniper.get(
+                                "verdict_sniper_badge", "badge-neutral"
+                            ),
+                            "verdict_sniper_action": analysis_sniper.get(
+                                "verdict_sniper_action", ""
+                            ),
+                            "action_plan": analysis_sniper.get("action_plan", ""),
+                            "execution_timing": analysis_sniper.get("execution_timing"),
+                            "pricing_plan": analysis_sniper.get("pricing_plan", {}),
+                            "pricing_plan_sniper": analysis_sniper.get("pricing_plan_sniper"),
+                            "currency": analysis_sniper.get("currency", "EUR"),
+                        }
 
-                    if (
-                        "ACHAT" in str(r_dict["verdict_swing"])
-                        or "ACHAT" in str(r_dict["verdict_sniper"])
-                        or "ATTENDRE" in str(r_dict["verdict_sniper"])
-                    ):
-                        # --- PAPER TRADING AUTO-EXECUTION (Simulation uniquement) ---
-                        if "ACHAT" in str(r_dict["verdict_swing"]) or "ACHAT" in str(r_dict["verdict_sniper"]):
-                            try:
-                                from src.paper_trading_engine import get_paper_account
-                                import time
-                                
-                                pricing = r_dict.get("pricing_plan_sniper", {})
-                                if not pricing:
-                                    pricing = r_dict.get("pricing_plan", {})
-    
-                                entry = pricing.get("entry", r_dict.get("price", 0.0))
-                                sl = pricing.get("sl", pricing.get("stop_loss", 0.0))
-                                tp1 = pricing.get("tp1", pricing.get("take_profit_1", 0.0))
-                                tp2 = pricing.get("tp2", pricing.get("take_profit_2", 0.0))
-                                currency = r_dict.get("currency", "EUR")
-    
-                                if entry > 0:
-                                    # Calcul de la taille de position pour le Paper Trading
-                                    account = get_paper_account()
-                                    if account:
-                                        balance_eur = float(account["balance_eur"])
-                                        balance_usd = float(account["balance_usd"])
-                                        
-                                        # R-Max: On risque 1% du capital disponible sur ce trade
-                                        available = balance_usd if currency == "USD" else balance_eur
-                                        risk_amount = available * 0.01
-                                        stop_dist = max(0.01, entry - sl) if sl > 0 else (entry * 0.05)
-                                        
-                                        quantity = round(risk_amount / stop_dist, 2)
-                                        nominal_invested = quantity * entry
-                                        
-                                        # Plafond de la ligne à 20% max de l'enveloppe
-                                        if nominal_invested > available * 0.20:
-                                            nominal_invested = available * 0.20
-                                            quantity = round(nominal_invested / entry, 2)
-                                        
-                                        # Creation de la proposition virtuelle (aucun impact T212)
-                                        proposal_id = f"PAPER_{r_dict['symbol']}_{int(time.time())}"
-                                        paper_proposal = {
-                                            "proposal_id": proposal_id,
-                                            "symbol": r_dict["symbol"],
-                                            "currency": currency,
-                                            "entry_price": entry,
-                                            "quantity": quantity,
-                                            "nominal_invested": nominal_invested,
-                                            "stop_loss_price": sl,
-                                            "tp1_price": tp1,
-                                            "tp2_price": tp2,
-                                            "trade_plan": {
+                        # Enregistrement systématique de l'historique de scan
+                        log_robot_scan_history(r_dict)
+
+                        if (
+                            "ACHAT" in str(r_dict["verdict_swing"])
+                            or "ACHAT" in str(r_dict["verdict_sniper"])
+                            or "ATTENDRE" in str(r_dict["verdict_sniper"])
+                        ):
+                            # Auto-exécution Paper Trading pour Agent 1
+                            if ("ACHAT" in str(r_dict["verdict_swing"]) or "ACHAT" in str(r_dict["verdict_sniper"])):
+                                if (sym, "sniper_strict") not in active_pairs:
+                                    try:
+                                        pricing = r_dict.get("pricing_plan_sniper", {})
+                                        if not pricing:
+                                            pricing = r_dict.get("pricing_plan", {})
+                                        entry = pricing.get("entry", r_dict.get("price", 0.0))
+                                        sl = pricing.get("sl", pricing.get("stop_loss", 0.0))
+                                        tp1 = pricing.get("tp1", pricing.get("take_profit_1", 0.0))
+                                        tp2 = pricing.get("tp2", pricing.get("take_profit_2", 0.0))
+                                        currency = r_dict.get("currency", "EUR")
+
+                                        if entry > 0:
+                                            proposal_id = f"PAPER_SNIPER_{sym}_{int(time.time())}"
+                                            paper_proposal = {
+                                                "proposal_id": proposal_id,
+                                                "symbol": sym,
+                                                "strategy": "sniper_strict",
+                                                "currency": currency,
                                                 "entry_price": entry,
-                                                "quantity": quantity,
-                                                "nominal_invested": nominal_invested,
                                                 "stop_loss_price": sl,
                                                 "tp1_price": tp1,
                                                 "tp2_price": tp2,
-                                                "strategy_type": "Autonomous Robot Paper",
-                                                "currency_symbol": "€" if currency == "EUR" else "$",
-                                                "sector": r_dict.get("sector", "Unknown"),
-                                                "industry": r_dict.get("industry", "Unknown")
+                                                "trade_plan": {
+                                                    "strategy_type": "Agent 1 : Sniper Strict SL (1 ATR)",
+                                                    "entry_price": entry,
+                                                    "stop_loss_price": sl,
+                                                    "tp1_price": tp1,
+                                                    "tp2_price": tp2,
+                                                    "currency_symbol": "€" if currency == "EUR" else "$",
+                                                    "sector": r_dict.get("category", "Unknown"),
+                                                },
                                             }
-                                        }
-                                        
-                                        paper_res = execute_paper_trade(paper_proposal)
-                                        
-                                        if paper_res.get("status") == "success":
-                                            r_dict["action_plan"] = str(r_dict.get("action_plan", "")) + f"\n\n✅ PAPER TRADE EXÉCUTÉ: {nominal_invested:.2f} {currency}"
-                                            logging.info(f"🟢 Trade Paper exécuté avec succès pour {r_dict['symbol']} : {nominal_invested:.2f} {currency}")
-                                        else:
-                                            r_dict["action_plan"] = str(r_dict.get("action_plan", "")) + f"\n\n🛑 REJET PAPER TRADE: {paper_res.get('message')}"
-                                            logging.error(f"🔴 Erreur exécution Paper Trade {r_dict['symbol']}: {paper_res.get('message')}")
-                            except Exception as ex:
-                                logging.error(f"Erreur lors du Paper Trading pour {r_dict['symbol']}: {ex}")
+                                            paper_res = execute_paper_trade(paper_proposal)
+                                            if paper_res.get("status") == "success":
+                                                active_pairs.add((sym, "sniper_strict"))
+                                                logging.info(f"🟢 [Agent 1 Sniper Strict] Trade exécuté pour {sym}")
 
-                        log_trading_signal(r_dict)
-                        logging.info(
-                            f"Signal enregistré pour {r_dict['symbol']} : {r_dict['verdict_swing']}"
-                        )
-                        # ------------------------------------------------------------
+                                                # Notification Telegram Agent 1
+                                                try:
+                                                    from src.notification_engine import send_telegram_message
+                                                    cur_s = "€" if currency == "EUR" else "$"
+                                                    msg = (
+                                                        f"🤖 <b>NOUVEAU SIGNAL [AGENT 1 : SNIPER STRICT] : {sym}</b>\n\n"
+                                                        f"• <b>Verdict :</b> {r_dict.get('verdict_swing', '')} | {r_dict.get('verdict_sniper', '')}\n"
+                                                        f"• <b>Entrée :</b> {entry:.2f} {cur_s}\n"
+                                                        f"• <b>Stop-Loss (1 ATR) :</b> {sl:.2f} {cur_s}\n"
+                                                        f"• <b>TP1 (50%) :</b> {tp1:.2f} {cur_s}\n\n"
+                                                        f"🔍 <i>{r_dict.get('action_plan', '')}</i>"
+                                                    )
+                                                    send_telegram_message(msg)
+                                                except Exception as e_tg:
+                                                    logging.error(f"Erreur Telegram Agent 1 : {e_tg}")
+                                    except Exception as ex_p:
+                                        logging.error(f"Erreur exécution Paper Trading Agent 1 pour {sym}: {ex_p}")
+
+                                # Proposition Trading 212 semi-automatique (Hors Paper Trading - Go Humain requis)
+                                try:
+                                    strat_t212 = "Sniper" if "ACHAT" in str(r_dict.get("verdict_sniper", "")) else "Mean Reversion"
+                                    res_t212 = execution_engine.propose_trade(
+                                        symbol=sym,
+                                        entry_price=entry,
+                                        strategy_type=strat_t212,
+                                        custom_sl_price=sl,
+                                        custom_tp1_price=tp1,
+                                        custom_tp2_price=tp2,
+                                        notes=f"Signal autonome robot ({strat_t212}) - Confluence: {r_dict.get('confluence_score', 'N/A')}/10"
+                                    )
+                                    if res_t212.get("success"):
+                                        logging.info(f"📋 [Trading 212 Hors Paper] Proposition soumise pour {sym} ({strat_t212})")
+                                except Exception as ex_t212:
+                                    logging.error(f"Erreur proposition Trading 212 pour {sym}: {ex_t212}")
+
+                            log_trading_signal(r_dict)
+
+                    # =========================================================
+                    # 2. ÉVALUATION AGENT 2 : HYBRIDE "SNIPER & SCALE" (Nouveau)
+                    # =========================================================
+                    if analysis_scale and isinstance(analysis_scale, dict) and "error" not in analysis_scale:
+                        scale_verdict = analysis_scale.get("verdict")
+                        if scale_verdict == "DÉPLOIEMENT T1":
+                            if (sym, "sniper_scale") not in active_pairs:
+                                try:
+                                    plan = analysis_scale.get("plan", {})
+                                    p_t1 = plan.get("p_t1", analysis_scale.get("current_price", 0.0))
+                                    currency = analysis_scale.get("currency", "EUR")
+
+                                    scale_proposal = {
+                                        "proposal_id": f"PAPER_SCALE_{sym}_{int(time.time())}",
+                                        "symbol": sym,
+                                        "strategy": "sniper_scale",
+                                        "currency": currency,
+                                        "entry_price": p_t1,
+                                        "scale_plan": plan,
+                                        "grade": analysis_scale.get("grade_info", {}).get("grade", "BBB"),
+                                        "trade_plan": {
+                                            "strategy_type": "Agent 2 : Sniper & Scale Hybride",
+                                            "grade": analysis_scale.get("grade_info", {}).get("grade", "BBB"),
+                                            "entry_price": p_t1,
+                                            "p_t2": plan.get("p_t2"),
+                                            "p_t3": plan.get("p_t3"),
+                                            "pru_estime": plan.get("pru_cible_estime"),
+                                            "macro_sl": plan.get("macro_sl"),
+                                            "tp_nominal": plan.get("tp_nominal"),
+                                            "tp_relief": plan.get("tp_lissage"),
+                                            "currency_symbol": "€" if currency == "EUR" else "$",
+                                        },
+                                    }
+
+                                    scale_res = execute_paper_trade(scale_proposal)
+                                    if scale_res.get("status") == "success":
+                                        active_pairs.add((sym, "sniper_scale"))
+                                        logging.info(f"🦅 [Agent 2 Sniper & Scale] Trade ouvert avec succès pour {sym} (T1 @ {p_t1})")
+
+                                        # Notification Telegram Agent 2
+                                        try:
+                                            from src.notification_engine import send_telegram_message
+                                            cur_s = "€" if currency == "EUR" else "$"
+                                            msg = (
+                                                f"🦅 <b>NOUVEAU SIGNAL [AGENT 2 : SNIPER & SCALE] : {sym}</b>\n\n"
+                                                f"• <b>Verdict :</b> DÉPLOIEMENT T1 (Confluence {analysis_scale.get('confluence_score')}/10)\n"
+                                                f"• <b>Grade Forteresse :</b> {analysis_scale.get('grade_info', {}).get('grade')}\n"
+                                                f"• <b>Tranche 1 (Sniper 25%) :</b> {p_t1:.2f} {cur_s}\n"
+                                                f"• <b>Tranche 2 (Structure 35%) :</b> {plan.get('p_t2'):.2f} {cur_s}\n"
+                                                f"• <b>Tranche 3 (Capitulation 40%) :</b> {plan.get('p_t3'):.2f} {cur_s}\n"
+                                                f"• <b>Stop-Loss Macro :</b> {plan.get('macro_sl'):.2f} {cur_s} ({plan.get('atr_multiplier')} ATR Hebdo)\n"
+                                                f"• <b>Sortie Soulagement :</b> {plan.get('tp_lissage'):.2f} {cur_s} (PRU + 3%)\n\n"
+                                                f"🛡️ <i>Lissage actif : aucune coupure sur fausse cassure 1 ATR.</i>"
+                                            )
+                                            send_telegram_message(msg)
+                                        except Exception as e_tg2:
+                                            logging.error(f"Erreur Telegram Agent 2 : {e_tg2}")
+                                except Exception as ex_scale:
+                                    logging.error(f"Erreur exécution Paper Trading Agent 2 pour {sym}: {ex_scale}")
 
                 except concurrent.futures.TimeoutError:
                     pass
@@ -278,11 +408,11 @@ def run_scan():
                     logging.error(f"Erreur d'analyse pour un symbole : {e}")
 
     except Exception as e:
-        logging.error(f"Erreur critique dans le scan : {e}")
+        logging.error(f"Erreur critique dans le scan : {e}", exc_info=True)
 
 
 def main():
-    logging.info("Démarrage du robot de trading autonome (robot_worker.py)...")
+    logging.info("Démarrage du robot de trading autonome multi-agents (robot_worker.py)...")
     while True:
         mode = get_robot_mode()
         sleep_interval = 60 if mode == "active" else 120
@@ -296,7 +426,7 @@ def main():
         except Exception as e:
             logging.error(f"Erreur nettoyage propositions : {e}")
 
-        # Le Paper Trading tourne 24/7, pas de vérification is_market_open()
+        # Le Paper Trading tourne 24/7 pour les deux agents
         run_scan()
 
         logging.info(

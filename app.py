@@ -7,6 +7,7 @@ import threading
 import concurrent.futures
 from flask import Flask, jsonify, request, render_template, session, redirect, url_for
 from flask_cors import CORS
+import hmac
 from authlib.integrations.flask_client import OAuth
 import yfinance as yf
 from datetime import datetime
@@ -95,8 +96,10 @@ app.register_blueprint(portfolio_bp)
 app.register_blueprint(trading212_bp)
 app.register_blueprint(journal_bp)
 app.register_blueprint(scanner_bp)
-app.secret_key = os.getenv("FLASK_SECRET_KEY", "trading-agent-secure-key-2026")
-CORS(app)
+app.secret_key = os.getenv("FLASK_SECRET_KEY", os.urandom(24))
+
+allowed_origins = os.getenv("CORS_ALLOWED_ORIGINS", "http://localhost:5050").split(",")
+CORS(app, origins=allowed_origins)
 
 oauth = OAuth(app)
 google = oauth.register(
@@ -214,7 +217,7 @@ def require_login():
     admin_key = os.getenv("ADMIN_API_KEY")
     if admin_key:
         req_key = request.headers.get("X-App-Key")
-        if req_key == admin_key:
+        if req_key and hmac.compare_digest(req_key, admin_key):
             return  # Autorisé
 
     # Check for session

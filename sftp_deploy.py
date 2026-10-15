@@ -11,8 +11,9 @@ files_to_upload = [
     "app.py",
     "src/order_guardrails.py",
     "src/risk_manager.py",
-    "system_instructions_gem_trading_mean_reversion.md",
     "SYSTEM_PROMPT.md",
+    "SYSTEM_PROMPT_SCALE.md",
+    "SYSTEM_PROMPT_SNIPER.md",
     "Dockerfile",
     "docker-compose.yml",
     "requirements.txt",
@@ -62,7 +63,7 @@ try:
         "systemctl stop agent_trading.service agent_robot.service || true",
         "systemctl disable agent_trading.service agent_robot.service || true",
         # Ensure DB_PASSWORD is in .env
-        f"grep -q '^DB_PASSWORD=' {remote_dir}/.env || echo 'DB_PASSWORD=SecurePassTrading2026!' >> {remote_dir}/.env",
+        f"grep -q '^DB_PASSWORD=' {remote_dir}/.env || echo 'DB_PASSWORD='$(openssl rand -hex 16) >> {remote_dir}/.env",
         # Stop existing old postgres container if it exists
         "docker stop trading_postgres || true",
         "docker rm trading_postgres || true",

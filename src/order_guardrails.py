@@ -7,7 +7,7 @@ Applique des règles strictes et non contournables avant toute transmission d'or
 3. Limite d'allocation par ligne (max 15-20% de l'enveloppe respective)
 4. Grilles Stratégiques Spécifiques (Mean Reversion, Sniper, Sneak) avec Time Stop dédié
 5. Neutralisation des frais de change (Actions US en USD, Actions Européennes en EUR)
-6. Filtrage Sharia AAOIFI obligatoire
+6. Filtrage Sharia Dow Jones Islamic Market (DJIM) obligatoire
 7. Anti-doublon d'entrée & Idempotence stricte (avec autorisation des ordres de sortie TP1/BE/TP2/SL)
 8. Rate Limiting (max 1 ordre / 3s, max 10 ordres / heure)
 9. Circuit Breaker (3 rejets consécutifs -> arrêt temporaire automatique)
@@ -388,6 +388,7 @@ class OrderGuardrailsEngine:
         current_equity=None,
         available_cash=None,
         action_type="ENTRY_BUY",
+        jev_confidence=None,
     ):
         """
         Validation exhaustive des garde-fous pour l'automate.
@@ -476,16 +477,24 @@ class OrderGuardrailsEngine:
                 None,
             )
 
-        # 7. Filtre Sharia AAOIFI
+        # 7. Filtre Sharia Dow Jones Islamic Market (DJIM)
         sharia_res = screen_ticker(symbol)
         is_compliant = (sharia_res.get("status") == "CONFORME") or (
             sharia_res.get("compliant") is True
         )
         if not is_compliant:
-            reason = sharia_res.get("reason", "Non conforme AAOIFI")
+            reason = sharia_res.get("reason", "Non conforme Dow Jones Islamic Market (DJIM)")
             return (
                 False,
                 f"🕋 Rejet Sharia : {symbol} n'est pas éligible ({reason})",
+                None,
+            )
+
+        # 7.5. Filtre JEV (J-Curve Engine Validator)
+        if jev_confidence is not None and float(jev_confidence) < 50.0:
+            return (
+                False,
+                f"🧠 Rejet JEV : Confiance du modèle d'Intelligence Artificielle insuffisante ({jev_confidence}% < 50%)",
                 None,
             )
 

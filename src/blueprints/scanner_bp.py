@@ -662,12 +662,35 @@ def analyze_ticker_endpoint(ticker):
         "yes",
     ] or request.args.get("refresh", "false").lower() in ["true", "1", "yes"]
     strategy = request.args.get("strategy", "ALL").upper()
-    if strategy == "V2":
+    if strategy in ["SCALE", "SNIPER_SCALE"]:
+        from src.sniper_scale_engine import generate_sniper_scale_analysis
+        res = generate_sniper_scale_analysis(
+            ticker, capital_total=capital, force_refresh=force
+        )
+    elif strategy == "V2":
         res = get_detailed_analysis(ticker, capital=capital)
     else:
         res = generate_8_step_protocol_analysis(
             ticker, capital_total=capital, force_refresh=force
         )
+    if not res or "error" in res:
+        return safe_jsonify(
+            {"success": False, "error": (res or {}).get("error", "Analyse impossible")}
+        ), 400
+    return safe_jsonify({"success": True, "data": res})
+
+@scanner_bp.route("/api/analyze/scale/<ticker>")
+def analyze_ticker_scale_endpoint(ticker):
+    capital = request.args.get("capital", default=CAPITAL_REFERENCE_DEFAULT, type=float)
+    force = request.args.get("force", "false").lower() in [
+        "true",
+        "1",
+        "yes",
+    ] or request.args.get("refresh", "false").lower() in ["true", "1", "yes"]
+    from src.sniper_scale_engine import generate_sniper_scale_analysis
+    res = generate_sniper_scale_analysis(
+        ticker, capital_total=capital, force_refresh=force
+    )
     if not res or "error" in res:
         return safe_jsonify(
             {"success": False, "error": (res or {}).get("error", "Analyse impossible")}
@@ -757,17 +780,19 @@ def api_jev_analyze(symbol):
     try:
         from src.institutional_engine import generate_8_step_protocol_analysis
         from src.jev_connector import ask_jev_confirmation
+        from src.macro_regime import get_macro_barometer
 
         # Calculer le contexte
         data = generate_8_step_protocol_analysis(symbol)
         if "error" in data:
             return jsonify({"success": False, "error": data["error"]}), 400
 
+        macro_data = get_macro_barometer()
         jev_macro = {
-            "VIX": "N/A",
-            "DXY": "N/A",
-            "SPY_trend": "N/A",
-            "regime": data.get("macro_regime", "N/A"),
+            "VIX": macro_data.get("VIX", "N/A"),
+            "DXY": macro_data.get("DXY", "N/A"),
+            "SPY_trend": "Haussier" if macro_data.get("SPY_trend", False) else "Baissier",
+            "regime": data.get("macro_regime", macro_data.get("regime", "N/A")),
         }
         jev_stock = {
             "drop_pct": data.get("pullback_pct", 0),
@@ -1546,6 +1571,36 @@ def chat():
     ticker, company_name = find_ticker_in_message(message)
 
     if ticker:
+        # Détection de l'agent demandé (Agent 2 Sniper & Scale vs Agent 1 Sniper Strict V5)
+        is_scale_request = (
+            data.get("agent") in ["sniper_scale", "scale", "agent_2"]
+            or data.get("strategy") in ["scale", "sniper_scale"]
+            or any(
+                w in message_lower
+                for w in [
+                    "scale",
+                    "lissage",
+                    "tranche",
+                    "hybride",
+                    "agent 2",
+                    "sniper & scale",
+                    "forteresse",
+                    "pru",
+                ]
+            )
+        )
+
+        if is_scale_request:
+            from src.sniper_scale_engine import generate_sniper_scale_analysis
+            analysis = generate_sniper_scale_analysis(ticker)
+            if "error" in analysis:
+                return jsonify(
+                    {
+                        "response": f"J'ai détecté une demande pour **{company_name or ticker}**, mais une erreur est survenue lors de l'analyse Sniper & Scale : *{analysis['error']}*."
+                    }
+                )
+            return jsonify({"response": analysis.get("markdown_analysis")})
+
         analysis = generate_8_step_protocol_analysis(ticker)
         if "error" in analysis:
             return jsonify(

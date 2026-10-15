@@ -594,10 +594,10 @@ def detect_fibonacci_confluence(df, curr_price):
             "fib_38_2": round(curr_price * 0.98, 2),
             "fib_50": round(curr_price * 0.965, 2),
             "fib_61_8": round(curr_price * 0.95, 2),
-            "is_in_fibo_zone": True,
-            "status": "Test Zone Clé 50% - 61.8%",
-            "badge": "badge-success",
-            "description": "Repli dans la zone de retracement clé (50.0% - 61.8%).",
+            "is_in_fibo_zone": False,
+            "status": "Données insuffisantes",
+            "badge": "badge-neutral",
+            "description": "Historique insuffisant pour tracer Fibonacci.",
         }
 
     high = df["High"]
@@ -658,12 +658,12 @@ def detect_order_flow_exhaustion(df):
             if not valid_lows.empty:
                 last_l = float(valid_lows.iloc[-1])
         return {
-            "has_higher_lows": True,
+            "has_higher_lows": False,
             "last_low": round(last_l, 2),
             "prev_low": round(last_l, 2),
-            "status": "Higher Lows en Formation",
-            "badge": "badge-success",
-            "description": "Stabilisation des flux vendeurs et maintien des creux récents.",
+            "status": "Données insuffisantes",
+            "badge": "badge-neutral",
+            "description": "Historique insuffisant pour valider l'order flow.",
         }
 
     lows = df["Low"].iloc[-5:].values
@@ -708,7 +708,7 @@ def detect_technical_breakout(df):
     if df is None or len(df) < 30:
         return {
             "has_breakout": False,
-            "is_on_support": True,
+            "is_on_support": False,
             "support_level": 0.0,
             "fib_38_2": 0.0,
             "fib_50": 0.0,
@@ -1798,8 +1798,25 @@ def generate_8_step_protocol_analysis(sym, capital_total=None, force_refresh=Fal
     is_pea = fund_qual.get("is_pea", False)
     account_type = fund_qual.get("account_type", "CTO (US)")
     avg_daily_volume = fund_qual.get("avg_daily_volume", 0.0)
-    is_usd = not is_pea
-    sym_currency = "€" if (is_pea or sym.endswith(".PA")) else "$"
+    
+    # Extraction de la vraie devise
+    actual_currency = info.get("currency", "USD") if isinstance(info, dict) else "USD"
+    if is_pea or sym.endswith(".PA"):
+        actual_currency = "EUR"
+        
+    is_usd = actual_currency == "USD"
+    if actual_currency == "USD":
+        sym_currency = "$"
+    elif actual_currency == "EUR":
+        sym_currency = "€"
+    elif actual_currency == "GBP":
+        sym_currency = "£"
+    elif actual_currency == "KRW":
+        sym_currency = "₩"
+    elif actual_currency == "JPY":
+        sym_currency = "¥"
+    else:
+        sym_currency = actual_currency
 
     curr_price = None
     if df is not None and not df.empty and len(df["Close"].dropna()) > 0:
@@ -1902,10 +1919,36 @@ def generate_8_step_protocol_analysis(sym, capital_total=None, force_refresh=Fal
     no_earnings_10d = True
     try:
         cal = yf.Ticker(sym).calendar
-        if cal is not None and not cal.empty:
-            ed = cal.get("Earnings Date") if isinstance(cal, dict) else None
-            if ed:
-                earnings_date_str = str(ed[0])[:10]
+        ed = None
+        if hasattr(cal, "get"):
+            ed = cal.get("Earnings Date")
+            if isinstance(ed, list) and len(ed) > 0:
+                ed = ed[0]
+        elif hasattr(cal, "iloc"):
+            if "Earnings Date" in cal.index:
+                ed = cal.loc["Earnings Date"].iloc[0]
+                
+        if ed:
+            import datetime as dt
+            # Normaliser ed
+            if isinstance(ed, dt.datetime):
+                ed_dt = ed
+            elif hasattr(ed, "to_pydatetime"):
+                ed_dt = ed.to_pydatetime()
+            else:
+                ed_dt = dt.datetime.strptime(str(ed)[:10], "%Y-%m-%d")
+            
+            if ed_dt.tzinfo is None:
+                ed_dt = ed_dt.replace(tzinfo=dt.timezone.utc)
+                
+            now = dt.datetime.now(dt.timezone.utc)
+            days_to_earnings = (ed_dt - now).days
+            
+            if 0 <= days_to_earnings <= 10:
+                no_earnings_10d = False
+                earnings_date_str = f"{str(ed)[:10]} (Risque binaire : dans {days_to_earnings} j)"
+            else:
+                earnings_date_str = f"{str(ed)[:10]} (Aucun risque immédiat)"
     except Exception:
         pass
 
@@ -2049,7 +2092,7 @@ def generate_8_step_protocol_analysis(sym, capital_total=None, force_refresh=Fal
         verdict_swing_action = (
             f"Cours sous MM200 ({mm200:.2f} {sym_currency}) : tendance baissière."
         )
-    elif pullback_pct > -2.0:
+    elif pullback_pct > -2.5:
         verdict_swing = "ATTENDRE REPLI"
         verdict_swing_badge = "badge-neutral"
         verdict_swing_action = (
@@ -2059,8 +2102,12 @@ def generate_8_step_protocol_analysis(sym, capital_total=None, force_refresh=Fal
         verdict_swing = "ÉVITER (CHUTE > 8%)"
         verdict_swing_badge = "badge-neutral"
         verdict_swing_action = f"Chute excessive ({pullback_pct:.1f}%). Risque de dégradation fondamentale."
+    elif not no_earnings_10d:
+        verdict_swing = "ÉVITER (EARNINGS)"
+        verdict_swing_badge = "badge-neutral"
+        verdict_swing_action = "Annonce de résultats dans moins de 10 jours. Risque binaire trop élevé."
     elif (
-        confluence_score >= 7.5
+        confluence_score >= 5.5
         and has_breakout
         and pullback_valid
         and trend_following_valid
@@ -2090,11 +2137,12 @@ def generate_8_step_protocol_analysis(sym, capital_total=None, force_refresh=Fal
         or news_data["has_structural_risk"]
         or not trend_following_valid
         or not pullback_valid
+        or not no_earnings_10d
     ):
         verdict_sniper = "NON ÉLIGIBLE"
         verdict_sniper_badge = "badge-neutral"
         verdict_sniper_action = (
-            "Filtres majeurs non validés (Sharia, Macro, MM200 ou Repli)."
+            "Filtres majeurs non validés (Sharia, Macro, MM200, Repli ou Earnings)."
         )
     elif phase in ["PRE_MARKET", "POST_MARKET_CLOSED"]:
         verdict_sniper = "ATTENDRE SETUP (PRÉ-OUVERTURE)"
@@ -2105,11 +2153,11 @@ def generate_8_step_protocol_analysis(sym, capital_total=None, force_refresh=Fal
         verdict_sniper_badge = "badge-warning"
         verdict_sniper_action = f"1ère bougie M15 en cours ({timing['m15_candle_window']}). Interdiction formelle d'entrer avant clôture."
     elif phase == "SNIPER_WINDOW":
-        if has_sniper_signal and confluence_score >= 7.0:
+        if has_sniper_signal and confluence_score >= 5.0:
             verdict_sniper = "ACHAT VALIDÉ"
             verdict_sniper_badge = "badge-success"
             verdict_sniper_action = f"Signal Sniper validé : {sniper_data['variant']}. Rejet M5 sous boîte M15 ({sniper_data['ratio_atr_pct']}% ATR)."
-        elif has_sneaky_signal and confluence_score >= 7.0:
+        elif has_sneaky_signal and confluence_score >= 5.0:
             verdict_sniper = "ACHAT VALIDÉ"
             verdict_sniper_badge = "badge-success"
             verdict_sniper_action = (
@@ -2331,7 +2379,7 @@ def generate_8_step_protocol_analysis(sym, capital_total=None, force_refresh=Fal
             else "badge-warning",
             "items": [
                 f"**Méthode Sélectionnée :** `[{selected_method}]`",
-                f"**Niveaux Clés & Volume Profile (VP) :** POC : **{mr_targets['poc']:.2f} {sym_currency}** ({'+' if mr_targets['dist_poc_pct'] >= 0 else ''}{mr_targets['dist_poc_pct']}%) | VAH (HVA) : {mr_targets.get('volume_profile', {}).get('vah', 0.0):.2f} {sym_currency} | VAL (LVA) : {mr_targets.get('volume_profile', {}).get('val', 0.0):.2f} {sym_currency} — Market Generated Levels (PDH, PDL, ONH, ONL)",
+                f"**Niveaux Clés & Volume Profile (VP) :** POC : **{mr_targets['poc']:.2f} {sym_currency}** ({'+' if mr_targets['dist_poc_pct'] >= 0 else ''}{mr_targets['dist_poc_pct']}%) | VAH (HVA) : {mr_targets.get('volume_profile', {}).get('vah', 0.0):.2f} {sym_currency} | VAL (LVA) : {mr_targets.get('volume_profile', {}).get('val', 0.0):.2f} {sym_currency} — {mr_targets.get('volume_profile', {}).get('zone_desc', 'Market Generated Levels (PDH, PDL, ONH, ONL)')}",
                 f"**Analyse Delta & Order Flow (H1/H4) :** Détection d'Absorption sur Delta Profile / Épuisement Vendeur via Divergence Cumulative Delta (`[{'Absorption / Divergence Validée' if (has_sniper_signal or has_rsi_div) else 'Flux Vendeur sous contrôle'}]`)",
                 f"**Analyse de l'Action des Prix :** {method_desc} | RSI(14) : {rsi_val:.1f} ({rsi_desc}) | Support tactique : {support_lvl:.2f} {sym_currency}",
             ],
@@ -2409,7 +2457,7 @@ def generate_8_step_protocol_analysis(sym, capital_total=None, force_refresh=Fal
         "sharia": sharia_status,
         "sector": info.get("sector", "Unknown"),
         "industry": info.get("industry", "Unknown"),
-        "currency": "USD" if is_usd else "EUR",
+        "currency": actual_currency,
         "current_price": curr_price,
         "price": curr_price,
         "drop": pullback_pct,

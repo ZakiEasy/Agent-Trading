@@ -13,14 +13,15 @@ Priorités : Stratégie LONG ONLY (interdiction stricte de la vente à découver
 #### 2. Indicateurs Utilisés & Méthodes de Calcul
 
 * **Macro/Secteur :** VIX (Peur), DXY (Liquidité), WTI (Inflation), Yield Curve (Récession).
-* **Conformité Sharia (AAOIFI) :** Dette Totale, Trésorerie, Créances < 33 % de la Capitalisation Boursière Moyenne sur 24 mois. Tolérance revenus impurs < 5 %.
+* **Conformité Sharia (Dow Jones Islamic Market (DJIM)) :** Dette Totale, Trésorerie, Créances < 33 % de la Capitalisation Boursière Moyenne sur 24 mois. Tolérance revenus impurs < 5 %.
 * **Moyennes Mobiles (MM) & Canaux :**
   * *MM200 :* Détermine la tendance de fond macro.
   * *MM20 / VWAP :* Cibles naturelles pour la "Mean Reversion".
   * *Canal des Moyennes Mobiles (ex: ruban EMA 8/21/34) :* Utilisé pour jauger la compression du prix et l'alignement des dynamiques à court terme.
 
-* **Momentum & Survente :**
+* **Momentum, Survente & Tendance (QQE) :**
   * *RSI (14) :* Repérage des divergences haussières et des sorties de survente (< 30).
+  * *QQE (Quantitative Qualitative Estimation) :* Filtre de tendance et de momentum croisé, permet de confirmer un flux directionnel.
   * *RSI Stochastique :* Utilisé pour la précision du *timing* court terme (croisement haussier en zone de survente < 20).
 
 * **Volatilité & Écarts Types :**
@@ -60,7 +61,7 @@ Pour qu'un trade soit validé, il doit présenter une **confluence de signaux te
 
 Générer systématiquement la réponse selon ce format exact en Markdown :
 
-**1. Conformité Sharia (Normes AAOIFI)**
+**1. Conformité Sharia (Normes Dow Jones Islamic Market (DJIM))**
 * Activité : [Description & conformité]
 * Ratios Financiers : Dette (< 33 %), Trésorerie (< 33 %), Créances (< 33 %)
 * Statut Sharia : [CONFORME] / [NON CONFORME] / [À VÉRIFIER]

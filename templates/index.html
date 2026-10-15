@@ -20,6 +20,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
     <script type="text/javascript" src="https://s3.tradingview.com/tv.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     
     <style>
         :root {
@@ -3016,15 +3017,29 @@
                     <div class="suggestion-chip" onclick="askQuestion('Analyse NVIDIA (NVDA)')">
                         💻 Analyse NVIDIA (Tech/IA)
                     </div>
+                    <div class="suggestion-chip" onclick="askQuestion('Analyse AAPL en Sniper & Scale')">
+                        🦅 Analyse Apple (Sniper & Scale)
+                    </div>
                 </div>
+            </div>
+
+            <!-- Sélecteur d'Agent IA Référent pour le Chat -->
+            <div style="display: flex; gap: 0.6rem; align-items: center; margin-bottom: 1rem; flex-wrap: wrap;">
+                <span style="font-size: 0.85rem; color: var(--text-muted); font-weight: 600;">Agent IA Référent :</span>
+                <button id="btn-chat-agent-scale" class="btn btn-primary" onclick="setChatAgent('sniper_scale')" style="padding: 0.35rem 0.85rem; font-size: 0.82rem; border-radius: 8px;">
+                    🦅 Agent 2 : Sniper & Scale (3 Tranches)
+                </button>
+                <button id="btn-chat-agent-sniper" class="btn btn-secondary" onclick="setChatAgent('sniper_strict')" style="padding: 0.35rem 0.85rem; font-size: 0.82rem; border-radius: 8px;">
+                    🎯 Agent 1 : Sniper Strict (1 ATR)
+                </button>
             </div>
 
             <div class="chat-container">
                 <div class="chat-messages" id="chat-messages-container">
                     <div class="message message-bot">
                         Bonjour ! Je suis votre <strong>Assistant Swing Trading Quantitatif & Sharia (v2.0)</strong>.<br><br>
-                        Je combine le <strong>Baromètre Top-Down Macro</strong>, l'analyse des flux de prix (<strong>Divergences RSI</strong>), les <strong>Filtres Sectoriels / PEA</strong> et la <strong>Gestion Stricte R-Max</strong>.<br><br>
-                        Vous pouvez me demander l'analyse détaillée d'une action, d'ajouter un ticker à votre Google Sheet, ou de faire le point macroéconomique !
+                        Je pilote les deux agents : <strong>Agent 1 (Sniper Strict 1 ATR)</strong> et <strong>Agent 2 (Sniper & Scale 3 Tranches)</strong>.<br><br>
+                        Sélectionnez l'agent souhaité ci-dessus ou demandez-moi une analyse détaillée d'une action, d'ajouter un ticker à votre Google Sheet, ou de faire le point macroéconomique !
                     </div>
                 </div>
                 <div class="chat-input-bar">
@@ -3038,23 +3053,106 @@
         <!-- TAB : PAPER TRADING -->
         <!-- ================================================================= -->
         <div id="paper-tab" class="tab-content">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; flex-wrap: wrap; gap: 1rem;">
                 <h1 style="margin: 0; font-size: 1.5rem; display: flex; align-items: center; gap: 0.5rem;">
-                    <span style="font-size: 1.8rem;">🪂</span> Simulateur Autonome 24/7
+                    <span style="font-size: 1.8rem;">🪂</span> Simulateur Autonome 24/7 & Duel d'Agents
                 </h1>
-                <button class="btn btn-primary" onclick="loadPaperTradingData()" style="padding: 0.5rem 1rem;">
-                    🔄 Rafraîchir
+                <div style="display: flex; gap: 0.5rem; align-items: center;">
+                    <button class="btn btn-primary" onclick="loadPaperTradingData()" style="padding: 0.5rem 1rem;">
+                        🔄 Rafraîchir
+                    </button>
+                </div>
+            </div>
+
+            <!-- Sélecteur de Vue / Filtre Stratégie -->
+            <div style="display: flex; gap: 0.5rem; margin-bottom: 1.5rem; flex-wrap: wrap; align-items: center;">
+                <span style="font-size: 0.85rem; color: var(--text-muted); font-weight: 600;">Affichage :</span>
+                <button id="btn-paper-filter-all" class="btn btn-primary" onclick="setPaperFilter('all')" style="padding: 0.4rem 0.9rem; font-size: 0.82rem; border-radius: 8px;">
+                    🏆 Duel & Comparatif Global
+                </button>
+                <button id="btn-paper-filter-sniper" class="btn btn-secondary" onclick="setPaperFilter('sniper_strict')" style="padding: 0.4rem 0.9rem; font-size: 0.82rem; border-radius: 8px;">
+                    🎯 Agent 1 : Sniper Strict (1 ATR)
+                </button>
+                <button id="btn-paper-filter-scale" class="btn btn-secondary" onclick="setPaperFilter('sniper_scale')" style="padding: 0.4rem 0.9rem; font-size: 0.82rem; border-radius: 8px;">
+                    🦅 Agent 2 : Sniper & Scale (Lissage 3 Tranches)
                 </button>
             </div>
+
+            <!-- Grille Comparatif Duel des Deux Agents -->
+            <div class="metrics-grid" style="grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1.5rem; margin-bottom: 2rem;">
+                <!-- Carte Agent 1 -->
+                <div class="glass-card" style="border-left: 4px solid #8e44ad; position: relative;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
+                        <div style="font-weight: 800; font-size: 1.05rem; color: #a78bfa; display: flex; align-items: center; gap: 0.4rem;">
+                            <span>🎯</span> Agent 1 : Sniper Strict (1 ATR)
+                        </div>
+                        <span class="badge" style="background: rgba(142, 68, 173, 0.2); color: #c084fc; border: 1px solid #8e44ad;" id="duel-sniper-badge">Modèle Historique</span>
+                    </div>
+                    <p style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 0.85rem;">
+                        Stop-Loss strict à 1 ATR Daily, TP1 à 1-1.5R + Step Stop Break-Even, TP2 MM20/VWAP.
+                    </p>
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; margin-bottom: 0.75rem; background: rgba(255,255,255,0.02); padding: 0.65rem; border-radius: 8px;">
+                        <div>
+                            <div style="font-size: 0.72rem; color: var(--text-muted);">Solde (EUR / USD)</div>
+                            <div style="font-weight: 700; font-size: 0.95rem;" id="duel-sniper-capital">-- € / -- $</div>
+                        </div>
+                        <div>
+                            <div style="font-size: 0.72rem; color: var(--text-muted);">PnL Net Réalisé</div>
+                            <div style="font-weight: 800; font-size: 0.95rem;" id="duel-sniper-pnl">0.00 €</div>
+                        </div>
+                        <div>
+                            <div style="font-size: 0.72rem; color: var(--text-muted);">Taux de Réussite</div>
+                            <div style="font-weight: 800; font-size: 0.95rem; color: #60a5fa;" id="duel-sniper-winrate">0.0 %</div>
+                        </div>
+                        <div>
+                            <div style="font-size: 0.72rem; color: var(--text-muted);">Profit Factor</div>
+                            <div style="font-weight: 800; font-size: 0.95rem; color: #a78bfa;" id="duel-sniper-pf">0.00</div>
+                        </div>
+                    </div>
+                    <div style="font-size: 0.75rem; color: var(--text-muted);" id="duel-sniper-trades">0 trades clôturés | 0 en cours</div>
+                </div>
+
+                <!-- Carte Agent 2 -->
+                <div class="glass-card" style="border-left: 4px solid #f59e0b; position: relative; background: linear-gradient(135deg, rgba(245, 158, 11, 0.04) 0%, rgba(255, 255, 255, 0.01) 100%);">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
+                        <div style="font-weight: 800; font-size: 1.05rem; color: #fbbf24; display: flex; align-items: center; gap: 0.4rem;">
+                            <span>🦅</span> Agent 2 : Sniper & Scale (Hybride)
+                        </div>
+                        <span class="badge" style="background: rgba(245, 158, 11, 0.2); color: #fbbf24; border: 1px solid #f59e0b;" id="duel-scale-badge">Nouveau Paradigme</span>
+                    </div>
+                    <p style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 0.85rem;">
+                        Lissage fractionné 3 Tranches (25%/35%/40%), Stop Macro 2-5 ATR Hebdo, Sortie Soulagement PRU+3%.
+                    </p>
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; margin-bottom: 0.75rem; background: rgba(255,255,255,0.02); padding: 0.65rem; border-radius: 8px;">
+                        <div>
+                            <div style="font-size: 0.72rem; color: var(--text-muted);">Solde (EUR / USD)</div>
+                            <div style="font-weight: 700; font-size: 0.95rem;" id="duel-scale-capital">-- € / -- $</div>
+                        </div>
+                        <div>
+                            <div style="font-size: 0.72rem; color: var(--text-muted);">PnL Net Réalisé</div>
+                            <div style="font-weight: 800; font-size: 0.95rem;" id="duel-scale-pnl">0.00 €</div>
+                        </div>
+                        <div>
+                            <div style="font-size: 0.72rem; color: var(--text-muted);">Taux de Réussite</div>
+                            <div style="font-weight: 800; font-size: 0.95rem; color: #34d399;" id="duel-scale-winrate">0.0 %</div>
+                        </div>
+                        <div>
+                            <div style="font-size: 0.72rem; color: var(--text-muted);">Profit Factor</div>
+                            <div style="font-weight: 800; font-size: 0.95rem; color: #fbbf24;" id="duel-scale-pf">0.00</div>
+                        </div>
+                    </div>
+                    <div style="font-size: 0.75rem; color: var(--text-muted);" id="duel-scale-trades">0 trades clôturés | 0 en cours</div>
+                </div>
+            </div>
             
-            <!-- Statistiques du compte Paper -->
+            <!-- Statistiques du compte Paper global -->
             <div class="metrics-grid" style="margin-bottom: 2rem;">
                 <div class="glass-card stat-card" style="border-left: 4px solid var(--accent-primary);">
-                    <p class="stat-label">Capital Virtuel (EUR)</p>
+                    <p class="stat-label">Capital Total Affiché (EUR)</p>
                     <h3 class="stat-value" id="paper-balance-eur">-- €</h3>
                 </div>
                 <div class="glass-card stat-card" style="border-left: 4px solid var(--success);">
-                    <p class="stat-label">Capital Virtuel (USD)</p>
+                    <p class="stat-label">Capital Total Affiché (USD)</p>
                     <h3 class="stat-value" id="paper-balance-usd">-- $</h3>
                 </div>
                 <div class="glass-card stat-card" style="border-left: 4px solid var(--warning);">
@@ -3072,28 +3170,30 @@
             <div class="simulation-grid" style="grid-template-columns: 1fr; gap: 2rem;">
                 <!-- Positions Actives -->
                 <div class="glass-card">
-                    <div class="card-header">
+                    <div class="card-header" style="display: flex; justify-content: space-between; align-items: center;">
                         <h2 class="card-title">🟢 Positions Actives (Paper Trading)</h2>
+                        <span id="active-positions-filter-badge" class="badge badge-primary">Tous les Agents</span>
                     </div>
                     <div class="table-container">
                         <table>
                             <thead>
                                 <tr>
                                     <th>Actif</th>
-                                    <th>Statut</th>
-                                    <th>Entrée</th>
+                                    <th>Agent / Stratégie</th>
+                                    <th>Statut / Tranche</th>
+                                    <th>Entrée / PRU</th>
                                     <th>Qté</th>
                                     <th>Investi</th>
-                                    <th>SL</th>
-                                    <th>TP1</th>
-                                    <th>TP2</th>
+                                    <th>SL (Macro)</th>
+                                    <th>TP1 (Rebond)</th>
+                                    <th>TP2 (Soulagement)</th>
                                     <th>PNL Réalisé</th>
                                     <th>Date d'Entrée</th>
                                     <th>Action</th>
                                 </tr>
                             </thead>
                             <tbody id="paper-active-table">
-                                <tr><td colspan="11" class="text-center">Chargement...</td></tr>
+                                <tr><td colspan="12" class="text-center">Chargement...</td></tr>
                             </tbody>
                         </table>
                     </div>
@@ -3101,57 +3201,109 @@
 
                 <!-- Historique -->
                 <div class="glass-card">
-                    <div class="card-header" style="cursor: pointer;" onclick="let w = document.getElementById('paper-history-wrapper'); w.style.display = w.style.display === 'none' ? 'block' : 'none';">
+                    <div class="card-header" style="cursor: pointer; display: flex; justify-content: space-between; align-items: center;" onclick="let w = document.getElementById('paper-history-wrapper'); w.style.display = w.style.display === 'none' ? 'block' : 'none';">
                         <h2 class="card-title">📜 Historique des Trades (Paper Trading) <span style="font-size: 0.8em;">▼</span></h2>
+                        <span id="history-positions-filter-badge" class="badge badge-primary">Tous les Agents</span>
                     </div>
                     <div id="paper-history-wrapper" class="table-container" style="display: none;">
-                        <table>
+                        <table id="paper-journal-table" style="width: 100%;" class="table">
                             <thead>
                                 <tr>
-                                    <th>Actif</th>
-                                    <th>Statut</th>
-                                    <th>Entrée</th>
+                                    <th>Date Clôture</th>
+                                    <th>Agent / Stratégie</th>
+                                    <th>Action & Société</th>
+                                    <th>Enveloppe</th>
+                                    <th>PRU</th>
+                                    <th>Prix Sortie</th>
                                     <th>Qté</th>
-                                    <th>Investi</th>
-                                    <th>PNL Réalisé</th>
-                                    <th>Date Fermeture</th>
-                                    <th>Action</th>
+                                    <th>Montant Investi</th>
+                                    <th>P&L Net</th>
+                                    <th>Rendement</th>
+                                    <th>Durée</th>
                                 </tr>
                             </thead>
                             <tbody id="paper-history-table">
-                                <tr><td colspan="8" class="text-center">Chargement...</td></tr>
+                                <tr><td colspan="11" class="text-center" style="padding:2rem; color:var(--text-muted);">Chargement du journal Paper Trading...</td></tr>
                             </tbody>
                         </table>
                     </div>
                 </div>
 
                 <!-- Journal & Performance (Paper Trading) -->
-                <div class="glass-card">
+                <div class="glass-card" style="margin-bottom: 1.5rem; padding: 0; overflow: hidden; border: 1px solid var(--card-border);">
+                    <div style="padding: 0.85rem 1.25rem; background: rgba(255,255,255,0.02); border-bottom: 1px solid var(--card-border); display: flex; justify-content: space-between; align-items: center;">
+                        <h3 style="font-size: 0.95rem; font-weight: 700; font-family: 'Outfit', sans-serif; display: flex; align-items: center; gap: 0.5rem; margin: 0;">
+                            <span>📈</span> Synthèse de Rentabilité du Simulateur (Paper Trading)
+                        </h3>
+                        <div style="display: flex; align-items: center; gap: 0.6rem;">
+                            <span class="badge badge-primary" id="paper-trades-badge" style="font-size: 0.75rem;">0 Trades Clôturés</span>
+                        </div>
+                    </div>
+                    <div class="table-container" style="margin: 0; overflow-x: auto;">
+                        <table style="width: 100%; border-collapse: collapse; text-align: left;">
+                            <thead>
+                                <tr style="background: rgba(255,255,255,0.015); border-bottom: 1px solid var(--card-border);">
+                                    <th style="padding: 0.85rem 1.25rem; font-size: 0.8rem; color: var(--text-muted); font-weight: 600;">💰 P&L Total Réalisé (EUR / USD)</th>
+                                    <th style="padding: 0.85rem 1.25rem; font-size: 0.8rem; color: var(--text-muted); font-weight: 600;">🎯 Taux de Réussite (Win Rate)</th>
+                                    <th style="padding: 0.85rem 1.25rem; font-size: 0.8rem; color: var(--text-muted); font-weight: 600;">⚖️ Profit Factor (Gains / Pertes)</th>
+                                    <th style="padding: 0.85rem 1.25rem; font-size: 0.8rem; color: var(--text-muted); font-weight: 600;">📈 Gain Moyen vs Perte Moyenne</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td style="padding: 1.1rem 1.25rem; vertical-align: middle;">
+                                        <div style="display: flex; flex-direction: column; gap: 0.25rem;">
+                                            <div style="font-size: 1.25rem; font-weight: 800; font-family: 'Outfit', sans-serif; color: var(--text-color);" id="paper-journal-pnl-eur">0.00 €</div>
+                                            <div style="font-size: 1.25rem; font-weight: 800; font-family: 'Outfit', sans-serif; color: var(--text-color);" id="paper-journal-pnl-usd">0.00 $</div>
+                                        </div>
+                                    </td>
+                                    <td style="padding: 1.1rem 1.25rem; vertical-align: middle;">
+                                        <div style="font-size: 1.35rem; font-weight: 800; font-family: 'Outfit', sans-serif; color: #60a5fa;" id="paper-journal-winrate">0.0 %</div>
+                                        <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 0.25rem;" id="paper-journal-win-loss-count">0 Gagnants / 0 Perdants</div>
+                                    </td>
+                                    <td style="padding: 1.1rem 1.25rem; vertical-align: middle;">
+                                        <div style="font-size: 1.35rem; font-weight: 800; font-family: 'Outfit', sans-serif; color: #a78bfa;" id="paper-journal-profit-factor">0.00</div>
+                                    </td>
+                                    <td style="padding: 1.1rem 1.25rem; vertical-align: middle;">
+                                        <div style="display: flex; flex-direction: column; gap: 0.25rem;">
+                                            <div style="font-size: 1.25rem; font-weight: 800; font-family: 'Outfit', sans-serif; color: var(--success);" id="paper-journal-avg-gain">+0.00 €</div>
+                                            <div style="font-size: 1.25rem; font-weight: 800; font-family: 'Outfit', sans-serif; color: var(--danger);" id="paper-journal-avg-loss">-0.00 €</div>
+                                        </div>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Breakdown by Account Cards -->
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; margin-bottom: 1.5rem;">
+                    <div class="glass-card" style="padding: 1.25rem; border-left: 4px solid #10b981;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
+                            <strong>💶 Enveloppe Euro</strong>
+                            <span class="badge badge-success" id="paper-eur-rate">0.0% Win Rate</span>
+                        </div>
+                        <div style="font-size: 1.4rem; font-weight: 700; color: var(--text-color);" id="paper-eur-pnl">0.00 €</div>
+                        <div style="font-size: 0.8rem; color: var(--text-muted);" id="paper-eur-count">0 trades clôturés</div>
+                    </div>
+                    <div class="glass-card" style="padding: 1.25rem; border-left: 4px solid #8b5cf6;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
+                            <strong>🇺🇸 Enveloppe Dollar</strong>
+                            <span class="badge badge-cto" id="paper-usd-rate">0.0% Win Rate</span>
+                        </div>
+                        <div style="font-size: 1.4rem; font-weight: 700; color: var(--text-color);" id="paper-usd-pnl">0.00 $</div>
+                        <div style="font-size: 0.8rem; color: var(--text-muted);" id="paper-usd-count">0 trades clôturés</div>
+                    </div>
+                </div>
+
+                <!-- Paper Trading Chart -->
+                <div class="glass-card" style="margin-bottom: 1.5rem;">
                     <div class="card-header">
-                        <h2 class="card-title">📓 Journal de Trading & Évolution du Capital</h2>
+                        <h2 class="card-title">📉 Évolution du Capital</h2>
                     </div>
                     <div class="card-body">
-                        <div style="position: relative; height: 250px; width: 100%; margin-bottom: 20px;">
+                        <div style="position: relative; height: 250px; width: 100%;">
                             <canvas id="paperCapitalChart"></canvas>
-                        </div>
-                        
-                        <div class="stat-grid" style="margin-top: 15px;">
-                            <div class="stat-card">
-                                <span class="stat-label">Total PNL (€)</span>
-                                <h3 class="stat-value" id="paper-journal-pnl">--</h3>
-                            </div>
-                            <div class="stat-card">
-                                <span class="stat-label">Win Rate</span>
-                                <h3 class="stat-value" id="paper-journal-winrate">--%</h3>
-                            </div>
-                            <div class="stat-card">
-                                <span class="stat-label">Trades Gagnants</span>
-                                <h3 class="stat-value" id="paper-journal-wins">--</h3>
-                            </div>
-                            <div class="stat-card">
-                                <span class="stat-label">Trades Perdants</span>
-                                <h3 class="stat-value" id="paper-journal-losses">--</h3>
-                            </div>
                         </div>
                     </div>
                 </div>
@@ -4687,6 +4839,8 @@
                     loadJournalHistory(false);
                 } else if (tabId === 'simulation') {
                     runSimulation();
+                } else if (tabId === 'paper') {
+                    loadPaperTradingData();
                 }
             } catch (err) {
                 console.error(`Error switching to tab ${tabId}:`, err);
@@ -6475,8 +6629,8 @@
 
                 let accKey = 'CTO Euro';
                 if (t.account && t.account.includes('PEA')) accKey = 'PEA';
-                else if (t.account && (t.account.includes('Dollar') || t.account.includes('USD'))) accKey = 'CTO Dollar';
-                else if (t.account && (t.account.includes('212') || t.account.includes('T212'))) accKey = 'Trading 212';
+                else if (t.account && (t.account.includes('Dollar') || t.account.includes('USD') || t.account.includes('US'))) accKey = 'CTO Dollar';
+                if ((t.account && (t.account.includes('212') || t.account.includes('T212'))) || (t.broker && t.broker.includes('212'))) accKey = 'Trading 212';
 
                 if (byAcc[accKey]) {
                     byAcc[accKey].trades++;
@@ -9449,8 +9603,25 @@
         });
 
         // ---------------------------------------------------------------------
-        // CHAT ASSISTANT
+        // CHAT ASSISTANT (MULTI-AGENTS)
         // ---------------------------------------------------------------------
+        let activeChatAgent = 'sniper_scale';
+
+        function setChatAgent(agent) {
+            activeChatAgent = agent;
+            const btnScale = document.getElementById('btn-chat-agent-scale');
+            const btnSniper = document.getElementById('btn-chat-agent-sniper');
+            if (btnScale && btnSniper) {
+                if (agent === 'sniper_scale') {
+                    btnScale.className = 'btn btn-primary';
+                    btnSniper.className = 'btn btn-secondary';
+                } else {
+                    btnScale.className = 'btn btn-secondary';
+                    btnSniper.className = 'btn btn-primary';
+                }
+            }
+        }
+
         async function sendChatMessage() {
             const input = document.getElementById('chat-input');
             const message = input.value.trim();
@@ -9465,7 +9636,7 @@
                 const res = await fetch(`${API_URL}/chat`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ message: message })
+                    body: JSON.stringify({ message: message, agent: activeChatAgent })
                 });
                 const data = await res.json();
                 botMsgElem.innerHTML = formatMarkdown(data.response);
@@ -10806,6 +10977,30 @@ Swing : ${data.jev.swing_prob}% favorable`);
         }
 
 
+        let currentPaperData = null;
+        let currentPaperFilter = 'all';
+
+        function setPaperFilter(filter) {
+            currentPaperFilter = filter;
+            
+            const btnAll = document.getElementById('btn-paper-filter-all');
+            const btnSniper = document.getElementById('btn-paper-filter-sniper');
+            const btnScale = document.getElementById('btn-paper-filter-scale');
+            if (btnAll) btnAll.className = filter === 'all' ? 'btn btn-primary' : 'btn btn-secondary';
+            if (btnSniper) btnSniper.className = filter === 'sniper_strict' ? 'btn btn-primary' : 'btn btn-secondary';
+            if (btnScale) btnScale.className = filter === 'sniper_scale' ? 'btn btn-primary' : 'btn btn-secondary';
+            
+            const activeBadge = document.getElementById('active-positions-filter-badge');
+            const histBadge = document.getElementById('history-positions-filter-badge');
+            const filterLabel = filter === 'all' ? 'Tous les Agents' : (filter === 'sniper_scale' ? '🦅 Sniper & Scale' : '🎯 Sniper Strict');
+            if (activeBadge) activeBadge.textContent = filterLabel;
+            if (histBadge) histBadge.textContent = filterLabel;
+
+            if (currentPaperData) {
+                renderPaperTradingView(currentPaperData, currentPaperFilter);
+            }
+        }
+
         async function loadPaperTradingData() {
             try {
                 const response = await fetch('/api/paper/data');
@@ -10815,21 +11010,8 @@ Swing : ${data.jev.swing_prob}% favorable`);
                     console.error("Paper Trading API error:", data.error);
                     return;
                 }
+                currentPaperData = data;
 
-                // Stats
-                document.getElementById('paper-balance-eur').textContent = parseFloat(data.account.balance_eur || 0).toLocaleString('fr-FR', {style: 'currency', currency: 'EUR'});
-                document.getElementById('paper-balance-usd').textContent = parseFloat(data.account.balance_usd || 0).toLocaleString('en-US', {style: 'currency', currency: 'USD'});
-                document.getElementById('paper-open-count').textContent = data.active_positions ? data.active_positions.length : 0;
-                
-                // Helper pour formater les dates
-                const formatDate = (dateStr) => {
-                    if (!dateStr) return "-";
-                    return new Date(dateStr).toLocaleString('fr-FR', {
-                        day: '2-digit', month: '2-digit', year: 'numeric',
-                        hour: '2-digit', minute: '2-digit'
-                    });
-                };
-                
                 // Health Check
                 if (data.health) {
                     const healthStatusEl = document.getElementById('paper-health-status');
@@ -10853,48 +11035,171 @@ Swing : ${data.jev.swing_prob}% favorable`);
                             timeStr = `Il y a ${diffDays} j`;
                         }
                         
-                        healthTimeEl.textContent = timeStr;
+                        if (healthTimeEl) healthTimeEl.textContent = timeStr;
                         
-                        // Si l'exécution date de plus de 4 heures, c'est peut être en erreur (ou marchés fermés)
                         if (diffHours > 4) {
-                            healthStatusEl.innerHTML = '⚠️ En pause (ou marché fermé)';
-                            healthStatusEl.style.color = 'var(--warning)';
-                            healthCard.style.borderLeftColor = 'var(--warning)';
+                            if (healthStatusEl) {
+                                healthStatusEl.innerHTML = '⚠️ En pause (ou marché fermé)';
+                                healthStatusEl.style.color = 'var(--warning)';
+                            }
+                            if (healthCard) healthCard.style.borderLeftColor = 'var(--warning)';
                         } else {
-                            healthStatusEl.innerHTML = '✅ Opérationnel';
-                            healthStatusEl.style.color = 'var(--success)';
-                            healthCard.style.borderLeftColor = 'var(--success)';
+                            if (healthStatusEl) {
+                                healthStatusEl.innerHTML = '✅ Opérationnel';
+                                healthStatusEl.style.color = 'var(--success)';
+                            }
+                            if (healthCard) healthCard.style.borderLeftColor = 'var(--success)';
                         }
                     } else {
-                        healthStatusEl.innerHTML = '⏳ En attente du 1er scan';
-                        healthTimeEl.textContent = '-';
+                        if (healthStatusEl) healthStatusEl.innerHTML = '⏳ En attente du 1er scan';
+                        if (healthTimeEl) healthTimeEl.textContent = '-';
                     }
                 }
-                
-                const formatStatus = (status) => {
-                    if (status === 'OPEN') return '<span class="badge badge-primary">OUVERT</span>';
-                    if (status === 'TP1_HIT') return '<span class="badge badge-success">TP1 TOUCHÉ</span>';
-                    if (status === 'CLOSED') return '<span class="badge badge-success">CLÔTURÉ (TP)</span>';
-                    if (status === 'STOPPED') return '<span class="badge badge-danger">STOP-LOSS</span>';
-                    return `<span class="badge badge-neutral">${status}</span>`;
-                };
 
-                // Table Active
-                const activeTbody = document.getElementById('paper-active-table');
-                if (!data.active_positions || data.active_positions.length === 0) {
-                    activeTbody.innerHTML = '<tr><td colspan="11" class="text-center" style="padding: 2rem; color: var(--text-muted);">Aucune position paper trading active</td></tr>';
+                renderPaperTradingView(data, currentPaperFilter);
+            } catch (e) {
+                console.error("Erreur de chargement Paper Trading:", e);
+            }
+        }
+
+        function renderPaperTradingView(data, filter) {
+            if (!data) return;
+
+            const sniperData = (data.by_strategy && data.by_strategy.sniper_strict) || {};
+            const scaleData = (data.by_strategy && data.by_strategy.sniper_scale) || {};
+            const sniperAcc = sniperData.account || {};
+            const scaleAcc = scaleData.account || {};
+            const sniperStats = sniperData.stats || {};
+            const scaleStats = scaleData.stats || {};
+
+            // 1. DUEL CARDS
+            // Agent 1 Sniper
+            const elSniperCap = document.getElementById('duel-sniper-capital');
+            if (elSniperCap) {
+                const eur = parseFloat(sniperAcc.balance_eur || 0).toLocaleString('fr-FR', {style: 'currency', currency: 'EUR'});
+                const usd = parseFloat(sniperAcc.balance_usd || 0).toLocaleString('en-US', {style: 'currency', currency: 'USD'});
+                elSniperCap.textContent = `${eur} / ${usd}`;
+            }
+            const elSniperPnl = document.getElementById('duel-sniper-pnl');
+            if (elSniperPnl) {
+                const pnl = parseFloat(sniperStats.pnl_eur || 0);
+                elSniperPnl.textContent = `${pnl >= 0 ? '+' : ''}${pnl.toFixed(2)} €`;
+                elSniperPnl.style.color = pnl >= 0 ? 'var(--success)' : 'var(--danger)';
+            }
+            const elSniperWr = document.getElementById('duel-sniper-winrate');
+            if (elSniperWr) elSniperWr.textContent = `${parseFloat(sniperStats.win_rate || 0).toFixed(1)} %`;
+            const elSniperPf = document.getElementById('duel-sniper-pf');
+            if (elSniperPf) elSniperPf.textContent = sniperStats.profit_factor ?? '0.00';
+            const elSniperTrades = document.getElementById('duel-sniper-trades');
+            if (elSniperTrades) {
+                elSniperTrades.textContent = `${sniperStats.total_trades || 0} trades clôturés (${sniperStats.win_count || 0}W / ${sniperStats.loss_count || 0}L) | ${sniperStats.active_trades || 0} en cours`;
+            }
+
+            // Agent 2 Scale
+            const elScaleCap = document.getElementById('duel-scale-capital');
+            if (elScaleCap) {
+                const eur = parseFloat(scaleAcc.balance_eur || 0).toLocaleString('fr-FR', {style: 'currency', currency: 'EUR'});
+                const usd = parseFloat(scaleAcc.balance_usd || 0).toLocaleString('en-US', {style: 'currency', currency: 'USD'});
+                elScaleCap.textContent = `${eur} / ${usd}`;
+            }
+            const elScalePnl = document.getElementById('duel-scale-pnl');
+            if (elScalePnl) {
+                const pnl = parseFloat(scaleStats.pnl_eur || 0);
+                elScalePnl.textContent = `${pnl >= 0 ? '+' : ''}${pnl.toFixed(2)} €`;
+                elScalePnl.style.color = pnl >= 0 ? 'var(--success)' : 'var(--danger)';
+            }
+            const elScaleWr = document.getElementById('duel-scale-winrate');
+            if (elScaleWr) elScaleWr.textContent = `${parseFloat(scaleStats.win_rate || 0).toFixed(1)} %`;
+            const elScalePf = document.getElementById('duel-scale-pf');
+            if (elScalePf) elScalePf.textContent = scaleStats.profit_factor ?? '0.00';
+            const elScaleTrades = document.getElementById('duel-scale-trades');
+            if (elScaleTrades) {
+                elScaleTrades.textContent = `${scaleStats.total_trades || 0} trades clôturés (${scaleStats.win_count || 0}W / ${scaleStats.loss_count || 0}L) | ${scaleStats.active_trades || 0} en cours`;
+            }
+
+            // 2. FILTERED DATASETS
+            let displayActive = data.active_positions || [];
+            let displayHistory = data.history || [];
+            let displayEurBalance = 0;
+            let displayUsdBalance = 0;
+
+            if (filter === 'sniper_strict') {
+                displayActive = displayActive.filter(p => (p.strategy || 'sniper_strict') === 'sniper_strict');
+                displayHistory = displayHistory.filter(p => (p.strategy || 'sniper_strict') === 'sniper_strict');
+                displayEurBalance = parseFloat(sniperAcc.balance_eur || 0);
+                displayUsdBalance = parseFloat(sniperAcc.balance_usd || 0);
+            } else if (filter === 'sniper_scale') {
+                displayActive = displayActive.filter(p => (p.strategy || '') === 'sniper_scale');
+                displayHistory = displayHistory.filter(p => (p.strategy || '') === 'sniper_scale');
+                displayEurBalance = parseFloat(scaleAcc.balance_eur || 0);
+                displayUsdBalance = parseFloat(scaleAcc.balance_usd || 0);
+            } else {
+                displayEurBalance = parseFloat(sniperAcc.balance_eur || 0) + parseFloat(scaleAcc.balance_eur || 0);
+                displayUsdBalance = parseFloat(sniperAcc.balance_usd || 0) + parseFloat(scaleAcc.balance_usd || 0);
+            }
+
+            // Header summary cards
+            const elBalEur = document.getElementById('paper-balance-eur');
+            if (elBalEur) elBalEur.textContent = displayEurBalance.toLocaleString('fr-FR', {style: 'currency', currency: 'EUR'});
+            const elBalUsd = document.getElementById('paper-balance-usd');
+            if (elBalUsd) elBalUsd.textContent = displayUsdBalance.toLocaleString('en-US', {style: 'currency', currency: 'USD'});
+            const elOpenCount = document.getElementById('paper-open-count');
+            if (elOpenCount) elOpenCount.textContent = displayActive.length;
+
+            // Date helper
+            const formatDate = (dateStr) => {
+                if (!dateStr) return "-";
+                return new Date(dateStr).toLocaleString('fr-FR', {
+                    day: '2-digit', month: '2-digit', year: 'numeric',
+                    hour: '2-digit', minute: '2-digit'
+                });
+            };
+
+            // Status helper
+            const formatStatusBadge = (p) => {
+                const strat = p.strategy || 'sniper_strict';
+                const st = p.status || 'OPEN';
+                if (strat === 'sniper_scale') {
+                    if (st === 'OPEN_T1') return '<span class="badge" style="background: rgba(245, 158, 11, 0.2); color: #fbbf24; border: 1px solid #f59e0b;">T1 Sniper (25%)</span>';
+                    if (st === 'T2_ACTIVE') return '<span class="badge" style="background: rgba(245, 158, 11, 0.35); color: #fbbf24; border: 1px solid #f59e0b;">T2 Renfort (60%)</span>';
+                    if (st === 'T3_ACTIVE') return '<span class="badge" style="background: rgba(239, 68, 68, 0.25); color: #f87171; border: 1px solid #ef4444;">T3 Capitulation (100%)</span>';
+                    if (st === 'TP_RELIEF_HIT' || st === 'CLOSED') return '<span class="badge badge-success">Soulagement (PRU+3%)</span>';
+                    if (st === 'STOPPED_MACRO' || st === 'STOPPED') return '<span class="badge badge-danger">Stop Macro</span>';
+                    return `<span class="badge badge-neutral">${st}</span>`;
                 } else {
-                    activeTbody.innerHTML = data.active_positions.map(p => `
+                    if (st === 'OPEN') return '<span class="badge badge-primary">OUVERT</span>';
+                    if (st === 'TP1_HIT') return '<span class="badge badge-success">TP1 (Step Stop BE)</span>';
+                    if (st === 'CLOSED') return '<span class="badge badge-success">CLÔTURÉ (TP)</span>';
+                    if (st === 'STOPPED') return '<span class="badge badge-danger">STOP-LOSS (1 ATR)</span>';
+                    return `<span class="badge badge-neutral">${st}</span>`;
+                }
+            };
+
+            const formatStrategyBadge = (strat) => {
+                if (strat === 'sniper_scale') {
+                    return '<span class="badge" style="background: rgba(245, 158, 11, 0.2); color: #fbbf24; border: 1px solid #f59e0b; font-size: 0.75rem;">🦅 Sniper & Scale</span>';
+                }
+                return '<span class="badge" style="background: rgba(142, 68, 173, 0.2); color: #c084fc; border: 1px solid #8e44ad; font-size: 0.75rem;">🎯 Sniper Strict</span>';
+            };
+
+            // 3. TABLE ACTIVE
+            const activeTbody = document.getElementById('paper-active-table');
+            if (activeTbody) {
+                if (!displayActive || displayActive.length === 0) {
+                    activeTbody.innerHTML = '<tr><td colspan="12" class="text-center" style="padding: 2rem; color: var(--text-muted);">Aucune position paper trading active pour ce filtre</td></tr>';
+                } else {
+                    activeTbody.innerHTML = displayActive.map(p => `
                         <tr>
-                            <td><a href="/stock/${p.symbol}" target="_blank" style="color: var(--accent-primary); font-weight: 600;">${p.symbol}</a></td>
-                            <td>${formatStatus(p.status)}</td>
-                            <td>${parseFloat(p.entry_price).toFixed(2)} ${p.currency}</td>
+                            <td><a href="/stock/${p.symbol}" target="_blank" style="color: var(--accent-primary); font-weight: 700;">${p.symbol}</a></td>
+                            <td>${formatStrategyBadge(p.strategy)}</td>
+                            <td>${formatStatusBadge(p)}</td>
+                            <td><strong>${parseFloat(p.entry_price).toFixed(2)}</strong> ${p.currency}</td>
                             <td>${parseFloat(p.quantity).toFixed(4)}</td>
                             <td>${parseFloat(p.nominal_invested).toFixed(2)} ${p.currency}</td>
-                            <td style="color: var(--danger);">${p.stop_loss_price ? parseFloat(p.stop_loss_price).toFixed(2) : '-'}</td>
-                            <td style="color: var(--success);">${p.tp1_price ? parseFloat(p.tp1_price).toFixed(2) : '-'}</td>
-                            <td style="color: var(--success);">${p.tp2_price ? parseFloat(p.tp2_price).toFixed(2) : '-'}</td>
-                            <td class="${parseFloat(p.realized_pnl) >= 0 ? 'text-success' : 'text-danger'}">${parseFloat(p.realized_pnl || 0).toFixed(2)} ${p.currency}</td>
+                            <td style="color: var(--danger); font-weight: 600;">${p.stop_loss_price ? parseFloat(p.stop_loss_price).toFixed(2) : '-'}</td>
+                            <td style="color: var(--success); font-weight: 600;">${p.tp1_price ? parseFloat(p.tp1_price).toFixed(2) : '-'}</td>
+                            <td style="color: var(--warning); font-weight: 600;">${p.tp2_price ? parseFloat(p.tp2_price).toFixed(2) : '-'}</td>
+                            <td class="${parseFloat(p.realized_pnl) >= 0 ? 'text-success' : 'text-danger'}" style="font-weight: 700;">${parseFloat(p.realized_pnl || 0).toFixed(2)} ${p.currency}</td>
                             <td>${formatDate(p.created_at)}</td>
                             <td>
                                 <a href="/proposal/${p.proposal_id}" target="_blank" class="btn btn-primary" style="font-size: 0.7rem; padding: 0.2rem 0.5rem;">Détails</a>
@@ -10902,70 +11207,155 @@ Swing : ${data.jev.swing_prob}% favorable`);
                         </tr>
                     `).join('');
                 }
+            }
 
-                // Table History
-                const historyTbody = document.getElementById('paper-history-table');
-                if (!data.history || data.history.length === 0) {
-                    historyTbody.innerHTML = '<tr><td colspan="8" class="text-center" style="padding: 2rem; color: var(--text-muted);">Aucun historique de paper trading</td></tr>';
+            // 4. TABLE HISTORY
+            const historyTbody = document.getElementById('paper-history-table');
+            if (historyTbody) {
+                if (!displayHistory || displayHistory.length === 0) {
+                    historyTbody.innerHTML = '<tr><td colspan="11" class="text-center" style="padding: 2rem; color: var(--text-muted);">Aucun historique de paper trading pour ce filtre</td></tr>';
                 } else {
-                    historyTbody.innerHTML = data.history.map(p => `
+                    historyTbody.innerHTML = displayHistory.map(p => {
+                        const entryPrice = parseFloat(p.entry_price || 0);
+                        const qté = parseFloat(p.quantity || 0);
+                        const pnl = parseFloat(p.realized_pnl || 0);
+                        const invested = parseFloat(p.nominal_invested || 0);
+                        const exitPrice = qté > 0 ? entryPrice + (pnl / qté) : 0;
+                        const rend = invested > 0 ? (pnl / invested) * 100 : 0;
+                        const tEnv = p.currency === 'USD' ? 'Enveloppe Dollar' : 'Enveloppe Euro';
+                        const start = p.created_at ? new Date(p.created_at) : null;
+                        const end = p.closed_at ? new Date(p.closed_at) : null;
+                        let duration = '-';
+                        if (start && end) {
+                            const diffDays = Math.ceil(Math.abs(end - start) / (1000 * 60 * 60 * 24));
+                            duration = diffDays + ' j';
+                        }
+                        
+                        return `
                         <tr>
-                            <td><a href="/stock/${p.symbol}" target="_blank" style="color: var(--text-main); font-weight: 600;">${p.symbol}</a></td>
-                            <td>${formatStatus(p.status)}</td>
-                            <td>${parseFloat(p.entry_price).toFixed(2)} ${p.currency}</td>
-                            <td>${parseFloat(p.quantity).toFixed(4)}</td>
-                            <td>${parseFloat(p.nominal_invested).toFixed(2)} ${p.currency}</td>
-                            <td class="${parseFloat(p.realized_pnl) >= 0 ? 'text-success' : 'text-danger'}" style="font-weight: bold;">
-                                ${parseFloat(p.realized_pnl) > 0 ? '+' : ''}${parseFloat(p.realized_pnl || 0).toFixed(2)} ${p.currency}
-                            </td>
                             <td>${formatDate(p.closed_at)}</td>
-                            <td>
-                                <a href="/proposal/${p.proposal_id}" target="_blank" class="btn btn-secondary" style="font-size: 0.7rem; padding: 0.2rem 0.5rem;">Plan</a>
+                            <td>${formatStrategyBadge(p.strategy)}</td>
+                            <td><a href="/stock/${p.symbol}" target="_blank" style="color: var(--text-main); font-weight: 600;">${p.symbol}</a></td>
+                            <td><span class="badge ${p.currency === 'USD' ? 'badge-cto' : 'badge-success'}">${tEnv}</span></td>
+                            <td>${entryPrice.toFixed(2)} ${p.currency}</td>
+                            <td>${exitPrice.toFixed(2)} ${p.currency}</td>
+                            <td>${qté.toFixed(4)}</td>
+                            <td>${invested.toFixed(2)} ${p.currency}</td>
+                            <td class="${pnl >= 0 ? 'text-success' : 'text-danger'}" style="font-weight: bold;">
+                                ${pnl > 0 ? '+' : ''}${pnl.toFixed(2)} ${p.currency}
                             </td>
+                            <td class="${rend >= 0 ? 'text-success' : 'text-danger'}">
+                                ${rend > 0 ? '+' : ''}${rend.toFixed(2)}%
+                            </td>
+                            <td>${duration}</td>
                         </tr>
-                    `).join('');
+                        `;
+                    }).join('');
                 }
+            }
 
-                // --- JOURNAL & STATS ---
-                let totalPnl = 0;
-                let wins = 0;
-                let losses = 0;
+            // 5. JOURNAL & STATS CALCULATION
+            let eurPnl = 0, usdPnl = 0;
+            let eurWins = 0, eurLosses = 0;
+            let usdWins = 0, usdLosses = 0;
+            let sumGainsEur = 0, sumLossesEur = 0;
+
+            const chronHistory = [...displayHistory].reverse();
+            let runningCapital = displayEurBalance + (displayUsdBalance * 0.92);
+            const chartLabels = ["Départ"];
+            const chartData = [runningCapital];
+
+            chronHistory.forEach((p) => {
+                const pnl = parseFloat(p.realized_pnl || 0);
+                let pnl_eur = pnl;
                 
-                const chronHistory = data.history ? [...data.history].reverse() : [];
+                if (p.currency === 'USD') {
+                    usdPnl += pnl;
+                    if (pnl > 0) usdWins++;
+                    else if (pnl < 0) usdLosses++;
+                    pnl_eur = pnl * 0.92;
+                } else {
+                    eurPnl += pnl;
+                    if (pnl > 0) eurWins++;
+                    else if (pnl < 0) eurLosses++;
+                }
                 
-                let capital = 16000;
-                const chartLabels = ["Départ"];
-                const chartData = [capital];
+                if (pnl_eur > 0) sumGainsEur += pnl_eur;
+                else if (pnl_eur < 0) sumLossesEur += Math.abs(pnl_eur);
                 
-                chronHistory.forEach((p) => {
-                    const pnl = parseFloat(p.realized_pnl || 0);
-                    // Conversion simple si c'est en USD pour la courbe (approx. pour le graphique)
-                    let pnl_eur = pnl;
-                    if (p.currency === 'USD') pnl_eur = pnl * 0.92;
-                    
-                    totalPnl += pnl_eur;
-                    if (pnl > 0) wins++;
-                    else if (pnl < 0) losses++;
-                    
-                    capital += pnl_eur;
-                    chartLabels.push(new Date(p.closed_at).toLocaleDateString('fr-FR'));
-                    chartData.push(capital.toFixed(2));
-                });
-                
-                const winrate = (wins + losses) > 0 ? (wins / (wins + losses) * 100).toFixed(1) : 0;
-                
-                const pnlEl = document.getElementById('paper-journal-pnl');
-                pnlEl.textContent = (totalPnl > 0 ? '+' : '') + totalPnl.toFixed(2) + " €";
-                pnlEl.style.color = totalPnl >= 0 ? 'var(--success)' : 'var(--danger)';
-                document.getElementById('paper-journal-winrate').textContent = winrate + "%";
-                document.getElementById('paper-journal-wins').textContent = wins;
-                document.getElementById('paper-journal-losses').textContent = losses;
-                
+                runningCapital += pnl_eur;
+                chartLabels.push(new Date(p.closed_at).toLocaleDateString('fr-FR'));
+                chartData.push(runningCapital.toFixed(2));
+            });
+
+            const totalWins = eurWins + usdWins;
+            const totalLosses = eurLosses + usdLosses;
+            if (chartData.length === 1) {
+                chartLabels.push("Aujourd'hui");
+                chartData.push(runningCapital.toFixed(2));
+            }
+
+            const totalTrades = totalWins + totalLosses;
+            const winrate = totalTrades > 0 ? ((totalWins / totalTrades) * 100).toFixed(1) : '0.0';
+            const eurWinrate = (eurWins + eurLosses) > 0 ? ((eurWins / (eurWins + eurLosses)) * 100).toFixed(1) : '0.0';
+            const usdWinrate = (usdWins + usdLosses) > 0 ? ((usdWins / (usdWins + usdLosses)) * 100).toFixed(1) : '0.0';
+            const profitFactor = sumLossesEur > 0 ? (sumGainsEur / sumLossesEur).toFixed(2) : (sumGainsEur > 0 ? '∞' : '0.00');
+            const avgGain = totalWins > 0 ? (sumGainsEur / totalWins) : 0;
+            const avgLoss = totalLosses > 0 ? (sumLossesEur / totalLosses) : 0;
+
+            const badgeEl = document.getElementById('paper-trades-badge');
+            if (badgeEl) badgeEl.textContent = `${totalTrades} Trades Clôturés`;
+            
+            const elPnlEur = document.getElementById('paper-journal-pnl-eur');
+            if (elPnlEur) {
+                elPnlEur.textContent = (eurPnl > 0 ? '+' : '') + eurPnl.toFixed(2) + " €";
+                elPnlEur.style.color = eurPnl >= 0 ? 'var(--success)' : 'var(--danger)';
+            }
+            const elPnlUsd = document.getElementById('paper-journal-pnl-usd');
+            if (elPnlUsd) {
+                elPnlUsd.textContent = (usdPnl > 0 ? '+' : '') + usdPnl.toFixed(2) + " $";
+                elPnlUsd.style.color = usdPnl >= 0 ? 'var(--success)' : 'var(--danger)';
+            }
+            const elWr = document.getElementById('paper-journal-winrate');
+            if (elWr) elWr.textContent = winrate + " %";
+            const elWlCount = document.getElementById('paper-journal-win-loss-count');
+            if (elWlCount) elWlCount.textContent = `${totalWins} Gagnants / ${totalLosses} Perdants`;
+            const elPf = document.getElementById('paper-journal-profit-factor');
+            if (elPf) elPf.textContent = profitFactor;
+            const elAvgGain = document.getElementById('paper-journal-avg-gain');
+            if (elAvgGain) elAvgGain.textContent = "+" + avgGain.toFixed(2) + " €";
+            const elAvgLoss = document.getElementById('paper-journal-avg-loss');
+            if (elAvgLoss) elAvgLoss.textContent = "-" + avgLoss.toFixed(2) + " €";
+
+            // EUR / USD envelopes
+            const elEurRate = document.getElementById('paper-eur-rate');
+            if (elEurRate) elEurRate.textContent = eurWinrate + "% Win Rate";
+            const elEurCardPnl = document.getElementById('paper-eur-pnl');
+            if (elEurCardPnl) {
+                elEurCardPnl.textContent = (eurPnl > 0 ? '+' : '') + eurPnl.toFixed(2) + " €";
+                elEurCardPnl.style.color = eurPnl >= 0 ? 'var(--success)' : 'var(--danger)';
+            }
+            const elEurCount = document.getElementById('paper-eur-count');
+            if (elEurCount) elEurCount.textContent = `${eurWins + eurLosses} trades clôturés (${eurWins} gagnants / ${eurLosses} perdants)`;
+
+            const elUsdRate = document.getElementById('paper-usd-rate');
+            if (elUsdRate) elUsdRate.textContent = usdWinrate + "% Win Rate";
+            const elUsdCardPnl = document.getElementById('paper-usd-pnl');
+            if (elUsdCardPnl) {
+                elUsdCardPnl.textContent = (usdPnl > 0 ? '+' : '') + usdPnl.toFixed(2) + " $";
+                elUsdCardPnl.style.color = usdPnl >= 0 ? 'var(--success)' : 'var(--danger)';
+            }
+            const elUsdCount = document.getElementById('paper-usd-count');
+            if (elUsdCount) elUsdCount.textContent = `${usdWins + usdLosses} trades clôturés (${usdWins} gagnants / ${usdLosses} perdants)`;
+
+            // 6. CHART.JS
+            const chartCanvas = document.getElementById('paperCapitalChart');
+            if (chartCanvas && typeof Chart !== 'undefined') {
                 if (window.paperChartInstance) {
                     window.paperChartInstance.destroy();
                 }
-                
-                const ctx = document.getElementById('paperCapitalChart').getContext('2d');
+                const totalPnlEurEquiv = eurPnl + (usdPnl * 0.92);
+                const ctx = chartCanvas.getContext('2d');
                 window.paperChartInstance = new Chart(ctx, {
                     type: 'line',
                     data: {
@@ -10973,8 +11363,8 @@ Swing : ${data.jev.swing_prob}% favorable`);
                         datasets: [{
                             label: 'Évolution du Capital (€)',
                             data: chartData,
-                            borderColor: totalPnl >= 0 ? '#10b981' : '#ef4444',
-                            backgroundColor: totalPnl >= 0 ? 'rgba(16, 185, 129, 0.1)' : 'rgba(239, 68, 68, 0.1)',
+                            borderColor: totalPnlEurEquiv >= 0 ? '#10b981' : '#ef4444',
+                            backgroundColor: totalPnlEurEquiv >= 0 ? 'rgba(16, 185, 129, 0.1)' : 'rgba(239, 68, 68, 0.1)',
                             borderWidth: 2,
                             fill: true,
                             tension: 0.3
@@ -10992,8 +11382,6 @@ Swing : ${data.jev.swing_prob}% favorable`);
                         }
                     }
                 });
-            } catch (e) {
-                console.error("Erreur de chargement Paper Trading:", e);
             }
         }
     </script>

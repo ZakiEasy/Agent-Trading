@@ -7,15 +7,15 @@ from src.config import (
     SHARIA_MAX_RECEIVABLES_RATIO,
 )
 
-# Référentiel de conformité AAOIFI / MSCI Islamic pré-validé pour l'univers de trading
+# Référentiel de conformité Dow Jones Islamic Market (DJIM) / MSCI Islamic pré-validé pour l'univers de trading
 KNOWN_SHARIA_STATUS = {
     "SAN.PA": {
         "status": "CONFORME",
-        "reason": "Secteur Santé / Pharma - Dette nette et ratios conformes AAOIFI",
+        "reason": "Secteur Santé / Pharma - Dette nette et ratios conformes Dow Jones Islamic Market (DJIM)",
     },
     "SAN.FR": {
         "status": "CONFORME",
-        "reason": "Secteur Santé / Pharma - Dette nette et ratios conformes AAOIFI",
+        "reason": "Secteur Santé / Pharma - Dette nette et ratios conformes Dow Jones Islamic Market (DJIM)",
     },
     "RMS.PA": {
         "status": "CONFORME",
@@ -27,35 +27,35 @@ KNOWN_SHARIA_STATUS = {
     },
     "OR.PA": {
         "status": "CONFORME",
-        "reason": "Cosmétique & Soins - Ratios financiers conformes AAOIFI (< 33%)",
+        "reason": "Cosmétique & Soins - Ratios financiers conformes Dow Jones Islamic Market (DJIM) (< 33%)",
     },
     "OR.FR": {
         "status": "CONFORME",
-        "reason": "Cosmétique & Soins - Ratios financiers conformes AAOIFI (< 33%)",
+        "reason": "Cosmétique & Soins - Ratios financiers conformes Dow Jones Islamic Market (DJIM) (< 33%)",
     },
     "AI.PA": {
         "status": "CONFORME",
-        "reason": "Gaz Industriels & Médicaux - Ratios financiers conformes AAOIFI",
+        "reason": "Gaz Industriels & Médicaux - Ratios financiers conformes Dow Jones Islamic Market (DJIM)",
     },
     "AI.FR": {
         "status": "CONFORME",
-        "reason": "Gaz Industriels & Médicaux - Ratios financiers conformes AAOIFI",
+        "reason": "Gaz Industriels & Médicaux - Ratios financiers conformes Dow Jones Islamic Market (DJIM)",
     },
     "SU.PA": {
         "status": "CONFORME",
-        "reason": "Schneider Electric - Ratios conformes AAOIFI",
+        "reason": "Schneider Electric - Ratios conformes Dow Jones Islamic Market (DJIM)",
     },
     "SU.FR": {
         "status": "CONFORME",
-        "reason": "Schneider Electric - Ratios conformes AAOIFI",
+        "reason": "Schneider Electric - Ratios conformes Dow Jones Islamic Market (DJIM)",
     },
     "TTE.PA": {
         "status": "CONFORME",
-        "reason": "TotalEnergies - Activités énergétiques et ratios conformes AAOIFI",
+        "reason": "TotalEnergies - Activités énergétiques et ratios conformes Dow Jones Islamic Market (DJIM)",
     },
     "ENGI.PA": {
         "status": "CONFORME",
-        "reason": "Engie - Énergie & Transition conformes AAOIFI",
+        "reason": "Engie - Énergie & Transition conformes Dow Jones Islamic Market (DJIM)",
     },
     "GTT.PA": {
         "status": "CONFORME",
@@ -63,24 +63,24 @@ KNOWN_SHARIA_STATUS = {
     },
     "STMPA.PA": {
         "status": "CONFORME",
-        "reason": "STMicroelectronics - Semi-conducteurs conformes AAOIFI",
+        "reason": "STMicroelectronics - Semi-conducteurs conformes Dow Jones Islamic Market (DJIM)",
     },
     "STM.PA": {
         "status": "CONFORME",
-        "reason": "STMicroelectronics - Semi-conducteurs conformes AAOIFI",
+        "reason": "STMicroelectronics - Semi-conducteurs conformes Dow Jones Islamic Market (DJIM)",
     },
     "STM.FR": {
         "status": "CONFORME",
-        "reason": "STMicroelectronics - Semi-conducteurs conformes AAOIFI",
+        "reason": "STMicroelectronics - Semi-conducteurs conformes Dow Jones Islamic Market (DJIM)",
     },
     "LR.PA": {
         "status": "CONFORME",
-        "reason": "Legrand - Matériel électrique conforme AAOIFI",
+        "reason": "Legrand - Matériel électrique conforme Dow Jones Islamic Market (DJIM)",
     },
-    "KER.PA": {"status": "CONFORME", "reason": "Kering - Luxe conforme AAOIFI"},
+    "KER.PA": {"status": "CONFORME", "reason": "Kering - Luxe conforme Dow Jones Islamic Market (DJIM)"},
     "EL.PA": {
         "status": "CONFORME",
-        "reason": "EssilorLuxottica - Optique & Santé conforme AAOIFI",
+        "reason": "EssilorLuxottica - Optique & Santé conforme Dow Jones Islamic Market (DJIM)",
     },
     "MC.PA": {
         "status": "NON CONFORME",
@@ -94,27 +94,27 @@ KNOWN_SHARIA_STATUS = {
         "status": "NON CONFORME",
         "reason": "Activités militaires & défense armée > 5% du CA",
     },
-    "AAPL": {"status": "CONFORME", "reason": "Apple Inc - Conforme AAOIFI"},
-    "MSFT": {"status": "CONFORME", "reason": "Microsoft Corp - Conforme AAOIFI"},
-    "GOOGL": {"status": "CONFORME", "reason": "Alphabet Inc - Conforme AAOIFI"},
-    "GOOG": {"status": "CONFORME", "reason": "Alphabet Inc - Conforme AAOIFI"},
-    "NVDA": {"status": "CONFORME", "reason": "NVIDIA Corp - Conforme AAOIFI"},
-    "AMZN": {"status": "CONFORME", "reason": "Amazon.com Inc - Conforme AAOIFI"},
-    "META": {"status": "CONFORME", "reason": "Meta Platforms Inc - Conforme AAOIFI"},
-    "TSLA": {"status": "CONFORME", "reason": "Tesla Inc - Conforme AAOIFI"},
-    "AVGO": {"status": "CONFORME", "reason": "Broadcom Inc - Conforme AAOIFI"},
-    "ASML": {"status": "CONFORME", "reason": "ASML Holding - Conforme AAOIFI"},
-    "ASML.AS": {"status": "CONFORME", "reason": "ASML Holding - Conforme AAOIFI"},
-    "TSM": {"status": "CONFORME", "reason": "TSMC - Conforme AAOIFI"},
-    "ARM": {"status": "CONFORME", "reason": "ARM Holdings - Conforme AAOIFI"},
-    "QCOM": {"status": "CONFORME", "reason": "Qualcomm Inc - Conforme AAOIFI"},
-    "CRM": {"status": "CONFORME", "reason": "Salesforce Inc - Conforme AAOIFI"},
-    "SAP": {"status": "CONFORME", "reason": "SAP SE - Conforme AAOIFI"},
-    "SAP.DE": {"status": "CONFORME", "reason": "SAP SE - Conforme AAOIFI"},
-    "UBER": {"status": "CONFORME", "reason": "Uber Technologies - Conforme AAOIFI"},
-    "LLY": {"status": "CONFORME", "reason": "Eli Lilly and Co - Conforme AAOIFI"},
-    "MRK": {"status": "CONFORME", "reason": "Merck & Co - Conforme AAOIFI"},
-    "MRK.DE": {"status": "CONFORME", "reason": "Merck KGaA - Conforme AAOIFI"},
+    "AAPL": {"status": "CONFORME", "reason": "Apple Inc - Conforme Dow Jones Islamic Market (DJIM)"},
+    "MSFT": {"status": "CONFORME", "reason": "Microsoft Corp - Conforme Dow Jones Islamic Market (DJIM)"},
+    "GOOGL": {"status": "CONFORME", "reason": "Alphabet Inc - Conforme Dow Jones Islamic Market (DJIM)"},
+    "GOOG": {"status": "CONFORME", "reason": "Alphabet Inc - Conforme Dow Jones Islamic Market (DJIM)"},
+    "NVDA": {"status": "CONFORME", "reason": "NVIDIA Corp - Conforme Dow Jones Islamic Market (DJIM)"},
+    "AMZN": {"status": "CONFORME", "reason": "Amazon.com Inc - Conforme Dow Jones Islamic Market (DJIM)"},
+    "META": {"status": "CONFORME", "reason": "Meta Platforms Inc - Conforme Dow Jones Islamic Market (DJIM)"},
+    "TSLA": {"status": "CONFORME", "reason": "Tesla Inc - Conforme Dow Jones Islamic Market (DJIM)"},
+    "AVGO": {"status": "CONFORME", "reason": "Broadcom Inc - Conforme Dow Jones Islamic Market (DJIM)"},
+    "ASML": {"status": "CONFORME", "reason": "ASML Holding - Conforme Dow Jones Islamic Market (DJIM)"},
+    "ASML.AS": {"status": "CONFORME", "reason": "ASML Holding - Conforme Dow Jones Islamic Market (DJIM)"},
+    "TSM": {"status": "CONFORME", "reason": "TSMC - Conforme Dow Jones Islamic Market (DJIM)"},
+    "ARM": {"status": "CONFORME", "reason": "ARM Holdings - Conforme Dow Jones Islamic Market (DJIM)"},
+    "QCOM": {"status": "CONFORME", "reason": "Qualcomm Inc - Conforme Dow Jones Islamic Market (DJIM)"},
+    "CRM": {"status": "CONFORME", "reason": "Salesforce Inc - Conforme Dow Jones Islamic Market (DJIM)"},
+    "SAP": {"status": "CONFORME", "reason": "SAP SE - Conforme Dow Jones Islamic Market (DJIM)"},
+    "SAP.DE": {"status": "CONFORME", "reason": "SAP SE - Conforme Dow Jones Islamic Market (DJIM)"},
+    "UBER": {"status": "CONFORME", "reason": "Uber Technologies - Conforme Dow Jones Islamic Market (DJIM)"},
+    "LLY": {"status": "CONFORME", "reason": "Eli Lilly and Co - Conforme Dow Jones Islamic Market (DJIM)"},
+    "MRK": {"status": "CONFORME", "reason": "Merck & Co - Conforme Dow Jones Islamic Market (DJIM)"},
+    "MRK.DE": {"status": "CONFORME", "reason": "Merck KGaA - Conforme Dow Jones Islamic Market (DJIM)"},
     "IS3R.DE": {
         "status": "CONFORME",
         "reason": "ETF iShares World Islamic / Factoriel Sharia",
@@ -179,7 +179,7 @@ def get_financial_metric(balance_sheet, keys):
 
 def calculate_24m_avg_market_cap(ticker_obj, info, current_market_cap):
     """
-    Calcule la capitalisation boursière moyenne sur 24 mois selon les normes AAOIFI / MSCI Islamic.
+    Calcule la capitalisation boursière moyenne sur 24 mois selon les normes Dow Jones Islamic Market (DJIM) / MSCI Islamic.
     """
     try:
         hist_2y = ticker_obj.history(period="2y")
@@ -200,7 +200,7 @@ def calculate_24m_avg_market_cap(ticker_obj, info, current_market_cap):
 
 def check_financial_compliance(ticker_obj, info):
     """
-    Vérifie la conformité des ratios financiers (Financial Screen) selon les normes AAOIFI / MSCI Islamic.
+    Vérifie la conformité des ratios financiers (Financial Screen) selon les normes Dow Jones Islamic Market (DJIM) / MSCI Islamic.
     Ratios calculés par rapport à la capitalisation boursière moyenne sur 24 mois :
       - Dette totale portant intérêt / Cap. Moyenne 24m < 33%
       - Trésorerie & Placements rémunérés / Cap. Moyenne 24m < 33%
@@ -280,7 +280,7 @@ def check_financial_compliance(ticker_obj, info):
             ):
                 return False, {
                     "status": "NON CONFORME",
-                    "reason": f"Dépassement des seuils AAOIFI via infos (Dette: {debt_ratio:.1%}, Cash: {cash_ratio:.1%}).",
+                    "reason": f"Dépassement des seuils Dow Jones Islamic Market (DJIM) via infos (Dette: {debt_ratio:.1%}, Cash: {cash_ratio:.1%}).",
                     "details": {"debt_ratio": debt_ratio, "cash_ratio": cash_ratio},
                 }
             return False, {
@@ -340,7 +340,7 @@ def check_financial_compliance(ticker_obj, info):
             "receivables_ratio": receivables_ratio,
         }
 
-        # Évaluation par rapport aux seuils AAOIFI de 33%
+        # Évaluation par rapport aux seuils Dow Jones Islamic Market (DJIM) de 33%
         violations = []
         if debt_ratio >= SHARIA_MAX_DEBT_RATIO:
             violations.append(
@@ -358,13 +358,13 @@ def check_financial_compliance(ticker_obj, info):
         if violations:
             return False, {
                 "status": "NON CONFORME",
-                "reason": "Dépassement des seuils AAOIFI : " + " ; ".join(violations),
+                "reason": "Dépassement des seuils Dow Jones Islamic Market (DJIM) : " + " ; ".join(violations),
                 "details": details,
             }
 
         return True, {
             "status": "CONFORME",
-            "reason": "Ratios AAOIFI validés sur Cap. Moyenne 24 mois (Dette, Cash, Créances < 33%).",
+            "reason": "Ratios Dow Jones Islamic Market (DJIM) validés sur Cap. Moyenne 24 mois (Dette, Cash, Créances < 33%).",
             "details": details,
         }
     except Exception as e:
@@ -381,7 +381,7 @@ _SHARIA_CACHE_TTL = 600  # 10 minutes
 
 def screen_ticker(ticker_symbol):
     """
-    Exécute le screening Sharia complet pour un ticker selon les normes AAOIFI / MSCI Islamic.
+    Exécute le screening Sharia complet pour un ticker selon les normes Dow Jones Islamic Market (DJIM) / MSCI Islamic.
     Statut : [CONFORME] | [NON CONFORME] | [DONNÉES INSUFFISANTES]
     """
     import time
@@ -436,7 +436,7 @@ def screen_ticker(ticker_symbol):
                         "symbol": lookup_sym,
                         "status": normalized_status,
                         "compliant": normalized_status == "CONFORME",
-                        "reason": f"Statut AAOIFI officiel enregistré en base de données",
+                        "reason": f"Statut Dow Jones Islamic Market (DJIM) officiel enregistré en base de données",
                         "details": {},
                     }
                     _SHARIA_CACHE[lookup_sym] = {"data": res, "ts": now}

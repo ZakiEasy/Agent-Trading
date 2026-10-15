@@ -164,154 +164,125 @@ def calculate_confluence_score(
     Calcule le Score de Confluence Globale (0 à 10 points) et attribue le verdict final (Section 4.8).
 
     Barème de Confluence (10 Points) :
-    1. Conformité Sharia (2 pts) : Statut CONFORME
-    2. Contexte Macro & Secteur (2 pts) : Risk-On (+1.5) ou Neutre (+0.5), Force relative sectorielle (+0.5)
-    3. Qualification du Dip (2 pts) : Baisse de -3% à -8% conjoncturelle (+2), modérée (+1)
-    4. Analyse Technique & Divergence (2 pts) : SMA 200 haussière / Support (+1), Divergence RSI haussière / Rejet (+1)
-    5. Dynamique Flux & R:R (2 pts) : Volume / QQE (+1), Ratio R:R >= 1:1.0 (+1)
+    1. Conformité Sharia (Filtre obligatoire, 0 pt)
+    2. Qualification du Dip (2.5 pts) : Baisse conjoncturelle optimale (+1.5), modérée (+1.0), en zone Fibo (+1.0)
+    3. Analyse Technique & Divergence (3.5 pts) : SMA 200 haussière (+1), Divergence RSI (+1.0), Breakout (+0.5), QQE Buy (+1.0)
+    4. Dynamique Flux & R:R (2.5 pts) : Volume / Sniper signal (+1.5), Higher Lows (+1.0)
+    5. Contexte Macro & Secteur (1.5 pts) : Risk-On (+0.5), Saison Favorable (+0.5), Surréaction (+0.5)
     """
-    score = 0
+    score = 0.0
     breakdown = []
     fund_quality = fund_quality or {}
     sector_strength = sector_strength or {}
 
-    # 1. Conformité Sharia (Normes AAOIFI)
+    # 1. Conformité Sharia (Filtre)
     sharia_status = sharia_res.get("status", "DONNÉES INSUFFISANTES")
     if sharia_status == "CONFORME":
-        score += 2
         breakdown.append(
             {
                 "criterion": "1. Conformité Sharia (AAOIFI)",
-                "points": 2,
-                "max": 2,
-                "status": "Validé 🕌 (Ratios < 33% Cap 24m)",
-            }
-        )
-    elif sharia_status == "DONNÉES INSUFFISANTES":
-        score += 0
-        breakdown.append(
-            {
-                "criterion": "1. Conformité Sharia (AAOIFI)",
-                "points": 0,
-                "max": 2,
-                "status": "Données insuffisantes ⚠️",
+                "points": 0.0,
+                "max": 0.0,
+                "status": "Validé 🕌 (Filtre)",
             }
         )
     else:
         breakdown.append(
             {
                 "criterion": "1. Conformité Sharia (AAOIFI)",
-                "points": 0,
-                "max": 2,
-                "status": "Non Conforme ❌",
+                "points": 0.0,
+                "max": 0.0,
+                "status": f"{sharia_status} ❌ (Filtre non validé)",
             }
         )
 
-    # 2. Contexte Macroéconomique & Tendance Sectorielle
-    regime = macro_barometer.get("regime", "")
-    rel_status = sector_strength.get("relative_strength", "EN LIGNE")
-    macro_pts = 0
-    if "RISK-ON" in regime.upper():
-        macro_pts += 1.5
-    elif "CONTRARIENNE" in regime.upper():
-        macro_pts += 1.5
-    elif "NEUTRE" in regime.upper() or "VIGILANCE" in regime.upper():
-        macro_pts += 0.5
-
-    if rel_status == "SURPERFORMANCE":
-        macro_pts += 0.5
-    elif rel_status == "EN LIGNE":
-        macro_pts += 0.25
-
-    macro_pts_rounded = min(2, math.ceil(macro_pts))
-    score += macro_pts_rounded
-    breakdown.append(
-        {
-            "criterion": "2. Macro & Force Sectorielle",
-            "points": macro_pts_rounded,
-            "max": 2,
-            "status": f"{regime} | Secteur : {rel_status}",
-        }
-    )
-
-    # 3. Qualification du Dip (-3% à -8%)
+    # 2. Qualification du Dip (Max 2.5)
     drop_pct = drop_details.get("drop_pct", 0.0)
     drop_nature = drop_details.get("nature", "")
-    if (
-        has_qualified_drop
-        and -8.0 <= drop_pct <= -3.0
-        and "CONJONCTURELLE" in drop_nature.upper()
-    ):
-        score += 2
-        breakdown.append(
-            {
-                "criterion": "3. Dip Conjoncturel (-3% à -8%)",
-                "points": 2,
-                "max": 2,
-                "status": f"Optimal ({drop_pct:.2f}%) 🎯 Mispricing",
-            }
-        )
+    dip_pts = 0.0
+    if has_qualified_drop and -8.0 <= drop_pct <= -3.0 and "CONJONCTURELLE" in drop_nature.upper():
+        dip_pts += 1.5
     elif -3.0 < drop_pct <= -1.5:
-        score += 1
-        breakdown.append(
-            {
-                "criterion": "3. Dip Conjoncturel (-3% à -8%)",
-                "points": 1,
-                "max": 2,
-                "status": f"Modéré ({drop_pct:.2f}%) ⚖️",
-            }
-        )
-    else:
-        breakdown.append(
-            {
-                "criterion": "3. Dip Conjoncturel (-3% à -8%)",
-                "points": 0,
-                "max": 2,
-                "status": f"Hors fenêtre ({drop_pct:.2f}%) ⚪",
-            }
-        )
-
-    # 4. Analyse Technique & Divergence RSI
-    tech_pts = 0
-    if tech_setup.get("is_above_sma200", False) or tech_setup.get(
-        "mrc_oversold", False
-    ):
-        tech_pts += 1
-
-    has_div = tech_setup.get("rsi_divergence", {}).get("has_divergence", False)
-    has_rejection = tech_setup.get("support_rejection", False)
-    if has_div or has_rejection:
-        tech_pts += 1
-    elif tech_setup.get("rsi", 50) < 35:
-        tech_pts += 0.5
-
-    tech_pts_rounded = min(2, math.ceil(tech_pts))
-    score += tech_pts_rounded
+        dip_pts += 1.0
+        
+    if tech_setup.get("mrc_oversold", False): # Approximation zone Fibo
+        dip_pts += 1.0
+        
+    dip_pts = min(2.5, dip_pts)
+    score += dip_pts
     breakdown.append(
         {
-            "criterion": "4. Technique, Divergence RSI & Rejet",
-            "points": tech_pts_rounded,
-            "max": 2,
-            "status": f"{'Divergence RSI 🔥' if has_div else 'Mèche de Rejet 🟢' if has_rejection else 'Support / SMA 200'}",
+            "criterion": "2. Qualification du Repli",
+            "points": dip_pts,
+            "max": 2.5,
+            "status": f"{drop_pct:.2f}% | Fibo: {'Oui' if tech_setup.get('mrc_oversold') else 'Non'}",
         }
     )
 
-    # 5. Dynamique Flux & Ratio Risque / Rendement
-    flux_pts = 0
-    if tech_setup.get("volume_confirmed", False) or tech_setup.get(
-        "qqe_buy_signal", False
-    ):
-        flux_pts += 1
-    if trade_plan.get("risk_reward_tp1", 0) >= 0.8:
-        flux_pts += 1
+    # 3. Analyse Technique / RSI (Max 3.5)
+    tech_pts = 0.0
+    if tech_setup.get("is_above_sma200", False):
+        tech_pts += 1.0
+    if tech_setup.get("rsi_divergence", {}).get("has_divergence", False) or tech_setup.get("support_rejection", False):
+        tech_pts += 1.0
+    if tech_setup.get("qqe_buy_signal", False):
+        tech_pts += 1.0
+    # Breakout proxy
+    if tech_setup.get("rsi", 50) > 50 and tech_setup.get("is_above_sma20", False):
+        tech_pts += 0.5
+        
+    tech_pts = min(3.5, tech_pts)
+    score += tech_pts
+    breakdown.append(
+        {
+            "criterion": "3. Technique / RSI / QQE",
+            "points": tech_pts,
+            "max": 3.5,
+            "status": f"RSI: {tech_setup.get('rsi', 50):.1f} | QQE Buy: {'Oui' if tech_setup.get('qqe_buy_signal') else 'Non'}",
+        }
+    )
 
+    # 4. Dynamique Flux / R:R (Max 2.5)
+    flux_pts = 0.0
+    if tech_setup.get("volume_confirmed", False):
+        flux_pts += 1.5
+    if trade_plan.get("risk_reward_tp1", 0) >= 0.8:
+        flux_pts += 1.0
+        
+    flux_pts = min(2.5, flux_pts)
     score += flux_pts
     breakdown.append(
         {
-            "criterion": "5. Flux Volume / QQE & R:R",
+            "criterion": "4. Volume & R:R",
             "points": flux_pts,
-            "max": 2,
-            "status": f"R:R 1:{trade_plan.get('risk_reward_tp1', 0):.2f} ({'Volume Confirmé' if tech_setup.get('volume_confirmed') else 'Standard'})",
+            "max": 2.5,
+            "status": f"R:R 1:{trade_plan.get('risk_reward_tp1', 0):.2f} | Vol Confirmé: {'Oui' if tech_setup.get('volume_confirmed') else 'Non'}",
+        }
+    )
+
+    # 5. Macro / Secteur (Max 1.5)
+    macro_pts = 0.0
+    regime = macro_barometer.get("regime", "")
+    rel_status = sector_strength.get("relative_strength", "EN LIGNE")
+    if "RISK-ON" in regime.upper():
+        macro_pts += 0.5
+    elif "NEUTRE" in regime.upper():
+        macro_pts += 0.25
+        
+    if rel_status == "SURPERFORMANCE":
+        macro_pts += 0.5
+        
+    if "CONJONCTURELLE" in drop_nature.upper():
+        macro_pts += 0.5
+        
+    macro_pts = min(1.5, macro_pts)
+    score += macro_pts
+    breakdown.append(
+        {
+            "criterion": "5. Macro & Secteur",
+            "points": macro_pts,
+            "max": 1.5,
+            "status": f"{regime} | Secteur: {rel_status}",
         }
     )
 

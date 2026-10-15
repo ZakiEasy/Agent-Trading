@@ -209,6 +209,25 @@ class Trading212ExecutionEngine:
             f"📋 Proposition créée : {proposal_id} ({sym} - {strategy_type}) en attente de confirmation."
         )
 
+        try:
+            from src.notification_engine import send_telegram_message
+            cur_s = "€" if currency == "EUR" else "$"
+            nom = quantity * entry_price
+            msg = (
+                f"🚨 <b>NOUVELLE PROPOSITION TRADING 212 [GO HUMAIN REQUIS]</b> 🚨\n\n"
+                f"• <b>Actif :</b> {sym}\n"
+                f"• <b>Stratégie :</b> {strategy_type}\n"
+                f"• <b>Entrée Cible :</b> {entry_price:.2f} {cur_s}\n"
+                f"• <b>Stop-Loss :</b> {sl_price:.2f} {cur_s}\n"
+                f"• <b>TP1 (50%) :</b> {tp1_price:.2f} {cur_s} | <b>TP2 :</b> {tp2_price:.2f} {cur_s}\n"
+                f"• <b>Allocation :</b> {quantity} actions (~{nom:.2f} {cur_s})\n"
+                f"• <b>Notes :</b> {notes or 'Signal automatisé'}\n\n"
+                f"👉 <i>Connectez-vous au Dashboard Trading 212 pour valider ou rejeter l'ordre.</i>"
+            )
+            send_telegram_message(msg)
+        except Exception as e_tg_prop:
+            logger.error(f"Erreur notification Telegram proposition Trading 212: {e_tg_prop}")
+
         return {
             "success": True,
             "message": f"Proposition créée pour {sym} ({strategy_type}). En attente de confirmation humaine.",
@@ -658,6 +677,20 @@ class Trading212ExecutionEngine:
                     f"🎯 TP1 atteint sur {sym} ({curr_px}€) : 50% vendus (+{pnl_tp1:.2f}€), Step Stop BE placé au PRU."
                 )
 
+                try:
+                    from src.notification_engine import send_telegram_message
+                    cur_s = "€" if pos.get("currency") == "EUR" else "$"
+                    msg = (
+                        f"🎯 <b>TP1 ATTEINT [TRADING 212 LIVE] : {sym}</b>\n\n"
+                        f"• <b>Cours :</b> {curr_px:.2f} {cur_s}\n"
+                        f"• <b>Vente 50% exécutée :</b> +{pnl_tp1:.2f} {cur_s}\n"
+                        f"• 🛡️ <b>Sécurisation :</b> Stop-Loss ajusté au PRU ({entry_px:.2f} {cur_s})\n"
+                        f"• <i>50% restants en suivi vers TP2 ({tp2_px:.2f} {cur_s}).</i>"
+                    )
+                    send_telegram_message(msg)
+                except Exception as e_tg_live_tp1:
+                    logger.error(f"Erreur Telegram Live TP1: {e_tg_live_tp1}")
+
             elif curr_px >= tp2_px:
                 place_trading212_market_order(sym, -qty)
                 if curr_sl_id:
@@ -701,6 +734,21 @@ class Trading212ExecutionEngine:
 
                 proposal = {"proposal_id": pos_id, "status": "CLOSED"}
                 save_trade_proposal_to_db(proposal)
+
+                try:
+                    from src.notification_engine import send_telegram_message
+                    cur_s = "€" if pos.get("currency") == "EUR" else "$"
+                    pnl_sign = "+" if tot_pnl >= 0 else ""
+                    msg = (
+                        f"🔔 <b>POSITION CLÔTURÉE [TRADING 212 LIVE] : {sym}</b>\n\n"
+                        f"• <b>Motif :</b> {reason}\n"
+                        f"• <b>Cours de sortie :</b> {curr_px:.2f} {cur_s}\n"
+                        f"• <b>P&L Net Réalisé :</b> {pnl_sign}{tot_pnl:.2f} {cur_s}\n"
+                        f"• <b>Investi Initialement :</b> {tot_inv:.2f} {cur_s}"
+                    )
+                    send_telegram_message(msg)
+                except Exception as e_tg_live_close:
+                    logger.error(f"Erreur Telegram Live Close: {e_tg_live_close}")
 
             elif state_changed:
                 proposal = {

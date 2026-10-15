@@ -8,45 +8,65 @@ from src.db_connector import get_db_connection
 
 logger = logging.getLogger("agent_trading.paper")
 
+EXCHANGE_RATES_TO_EUR = {
+    "USD": 0.91,
+    "EUR": 1.0,
+    "KRW": 0.00067,
+    "GBP": 1.19,
+    "JPY": 0.0061,
+    "CHF": 1.03,
+}
+
 
 def init_paper_trading_db():
-    """Crée les tables nécessaires au Paper Trading dans Supabase (PostgreSQL)."""
+    """Crée et met à jour les tables nécessaires au Paper Trading dans Supabase (PostgreSQL)."""
     try:
         with get_db_connection() as conn:
             with conn.cursor() as cur:
-                # 1. Table du compte Paper Trading
+                # 1. Table du compte Paper Trading (Multi-stratégies / Agents concurrents)
                 cur.execute("""
                     CREATE TABLE IF NOT EXISTS public.paper_trading_account (
                         id SERIAL PRIMARY KEY,
+                        strategy VARCHAR(50) DEFAULT 'sniper_strict',
                         balance_eur NUMERIC DEFAULT 0,
                         balance_usd NUMERIC DEFAULT 0,
+                        initial_eur NUMERIC DEFAULT 10000,
+                        initial_usd NUMERIC DEFAULT 10000,
                         updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
                     );
                 """)
 
-                # Vérifier s'il faut l'initialiser
-                cur.execute("SELECT id FROM public.paper_trading_account LIMIT 1;")
-                if not cur.fetchone():
-                    # Initialisation demandée : 16000€, on change 10000$ (taux estimé 1.10 temporaire)
-                    # En production, on peut requêter le vrai taux, mais pour l'init :
-                    # 10000 USD = 9090.90 EUR + 0.15% (13.63 EUR) = 9104.53 EUR
-                    # 16000 - 9104.53 = 6895.47 EUR
-                    # Laissons 6000 EUR et le reste sert de base
-                    cur.execute("""
-                        INSERT INTO public.paper_trading_account (balance_eur, balance_usd, updated_at)
-                        VALUES (6895.47, 10000.00, NOW());
-                    """)
-                    logger.info(
-                        "✅ Compte Paper Trading initialisé (6895.47 €, 10000.00 $)."
-                    )
+                # Mises à niveau si la table existait déjà
+                cur.execute("ALTER TABLE public.paper_trading_account ADD COLUMN IF NOT EXISTS strategy VARCHAR(50) DEFAULT 'sniper_strict';")
+                cur.execute("ALTER TABLE public.paper_trading_account ADD COLUMN IF NOT EXISTS initial_eur NUMERIC DEFAULT 10000;")
+                cur.execute("ALTER TABLE public.paper_trading_account ADD COLUMN IF NOT EXISTS initial_usd NUMERIC DEFAULT 10000;")
+                cur.execute("UPDATE public.paper_trading_account SET strategy = 'sniper_strict' WHERE id = 1 AND (strategy IS NULL OR strategy = '');")
 
-                # 2. Table des positions Paper Trading
+                # Initialiser Agent 1 : Sniper Strict SL
+                cur.execute("SELECT id FROM public.paper_trading_account WHERE strategy = 'sniper_strict' LIMIT 1;")
+                if not cur.fetchone():
+                    cur.execute("""
+                        INSERT INTO public.paper_trading_account (strategy, balance_eur, balance_usd, initial_eur, initial_usd, updated_at)
+                        VALUES ('sniper_strict', 6895.47, 10000.00, 10000.00, 10000.00, NOW());
+                    """)
+
+                # Initialiser Agent 2 : Sniper & Scale (Nouveau Paradigme)
+                cur.execute("SELECT id FROM public.paper_trading_account WHERE strategy = 'sniper_scale' LIMIT 1;")
+                if not cur.fetchone():
+                    cur.execute("""
+                        INSERT INTO public.paper_trading_account (strategy, balance_eur, balance_usd, initial_eur, initial_usd, updated_at)
+                        VALUES ('sniper_scale', 6000.00, 10000.00, 6000.00, 10000.00, NOW());
+                    """)
+                    logger.info("✅ Compte Paper Trading Agent 2 (Sniper & Scale) initialisé (6000.00 €, 10000.00 $).")
+
+                # 2. Table des positions Paper Trading (avec support du lissage par tranches)
                 cur.execute("""
                     CREATE TABLE IF NOT EXISTS public.paper_trading_positions (
                         id SERIAL PRIMARY KEY,
                         proposal_id VARCHAR(255) UNIQUE,
                         symbol VARCHAR(50) NOT NULL,
-                        status VARCHAR(50) DEFAULT 'OPEN', -- OPEN, CLOSED, TP1_HIT, STOPPED, CANCELLED
+                        strategy VARCHAR(50) DEFAULT 'sniper_strict',
+                        status VARCHAR(50) DEFAULT 'OPEN', -- OPEN, OPEN_T1, T2_ACTIVE, T3_ACTIVE, TP1_HIT, CLOSED, CLOSED_RELIEF, CLOSED_T1_PROFIT, STOPPED, STOPPED_MACRO, STOP_BE
                         entry_price NUMERIC,
                         quantity NUMERIC,
                         nominal_invested NUMERIC,
@@ -58,322 +78,810 @@ def init_paper_trading_db():
                         unrealized_pnl NUMERIC DEFAULT 0,
                         created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
                         closed_at TIMESTAMP WITH TIME ZONE,
-                        trade_plan JSONB
+                        trade_plan JSONB,
+                        tranches_info JSONB
                     );
                 """)
+                cur.execute("ALTER TABLE public.paper_trading_positions ADD COLUMN IF NOT EXISTS strategy VARCHAR(50) DEFAULT 'sniper_strict';")
+                cur.execute("ALTER TABLE public.paper_trading_positions ADD COLUMN IF NOT EXISTS tranches_info JSONB;")
+                cur.execute("UPDATE public.paper_trading_positions SET strategy = 'sniper_strict' WHERE strategy IS NULL OR strategy = '';")
+
                 conn.commit()
-                logger.info("✅ Tables Paper Trading vérifiées/créées.")
+                logger.info("✅ Tables Paper Trading multi-stratégies vérifiées/créées.")
     except Exception as e:
         logger.error(f"⚠️ Erreur initialisation Paper Trading DB : {e}", exc_info=True)
 
 
-def get_paper_account():
-    """Récupère l'état du compte Paper Trading."""
+def get_paper_account(strategy="sniper_strict"):
+    """Récupère l'état du sous-compte Paper Trading pour la stratégie donnée."""
     try:
         with get_db_connection() as conn:
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
-                cur.execute("SELECT * FROM public.paper_trading_account LIMIT 1;")
-                return cur.fetchone()
+                cur.execute(
+                    "SELECT * FROM public.paper_trading_account WHERE strategy = %s LIMIT 1;",
+                    (strategy,),
+                )
+                row = cur.fetchone()
+                if not row:
+                    cur.execute("SELECT * FROM public.paper_trading_account ORDER BY id ASC LIMIT 1;")
+                    row = cur.fetchone()
+                return row
     except Exception as e:
-        logger.error(f"⚠️ Erreur get_paper_account : {e}")
+        logger.error(f"⚠️ Erreur get_paper_account ({strategy}) : {e}")
         return None
 
 
+def get_all_paper_accounts():
+    """Récupère l'ensemble des sous-comptes Paper Trading par stratégie."""
+    try:
+        with get_db_connection() as conn:
+            with conn.cursor(cursor_factory=RealDictCursor) as cur:
+                cur.execute("SELECT * FROM public.paper_trading_account ORDER BY id ASC;")
+                rows = cur.fetchall()
+                accounts = {}
+                for r in rows:
+                    strat = r.get("strategy") or ("sniper_strict" if r["id"] == 1 else "sniper_scale")
+                    accounts[strat] = r
+                return accounts
+    except Exception as e:
+        logger.error(f"⚠️ Erreur get_all_paper_accounts : {e}")
+        return {}
+
+
 def execute_paper_trade(proposal):
-    """Exécute virtuellement une proposition de trade sur le compte Paper Trading."""
+    """
+    Exécute virtuellement une proposition de trade sur le compte Paper Trading approprié :
+      - Agent 1 (sniper_strict) : Stop-Loss strict à 1 ATR, TP1 à 1-1.5R, Step Stop BE, TP2 MM20.
+      - Agent 2 (sniper_scale) : Entrée Tranche 1 (25-30%), réserve pour T2 (35%) et T3 (40%), SL Macro élargi.
+    """
     try:
         symbol = proposal.get("symbol")
-        entry_price = float(proposal.get("entry_price", 0))
-        quantity = float(proposal.get("quantity", 0))
-        nominal = float(proposal.get("nominal_invested", 0))
+        strategy = proposal.get("strategy", "sniper_strict")
         currency = proposal.get("currency", "EUR").upper()
+        rate_to_eur = EXCHANGE_RATES_TO_EUR.get(currency, 1.0)
+        USD_TO_EUR = 0.91
 
-        # 1. Vérification du solde et Gestion du Risque (Rules de Portfolio)
-        account = get_paper_account()
+        account = get_paper_account(strategy=strategy)
         if not account:
-            logger.warning(f"❌ Paper Trade rejeté pour {symbol}: Compte Paper Trading introuvable.")
-            return {"status": "error", "message": "Compte non trouvé"}
+            logger.warning(f"❌ Paper Trade rejeté pour {symbol}: Compte Paper Trading ({strategy}) introuvable.")
+            return {"status": "error", "message": f"Compte ({strategy}) non trouvé"}
 
         balance_eur = float(account["balance_eur"])
         balance_usd = float(account["balance_usd"])
 
-        # Le nominal est la taille de la position dans la devise de l'action.
-        cost = nominal
+        # =========================================================================
+        # BRANCHE A : STRATÉGIE HYBRIDE "SNIPER & SCALE" (Agent 2)
+        # =========================================================================
+        if strategy == "sniper_scale":
+            plan = proposal.get("scale_plan") or proposal.get("plan") or {}
+            tranches_info = proposal.get("tranches_info") or {}
 
-        if currency == "USD":
-            if balance_usd < cost:
-                logger.warning(f"❌ Paper Trade rejeté pour {symbol}: Fonds USD insuffisants (Solde: {balance_usd}$, Requis: {cost}$)")
-                return {"status": "error", "message": f"Fonds USD insuffisants ({balance_usd} < {cost})"}
-            new_balance_usd = balance_usd - cost
-            new_balance_eur = balance_eur
-        else:  # EUR
-            if balance_eur < cost:
-                logger.warning(f"❌ Paper Trade rejeté pour {symbol}: Fonds EUR insuffisants (Solde: {balance_eur}€, Requis: {cost}€)")
-                return {"status": "error", "message": f"Fonds EUR insuffisants ({balance_eur} < {cost})"}
-            new_balance_eur = balance_eur - cost
-            new_balance_usd = balance_usd
-            
-        # --- RÈGLES DE GESTION DES RISQUES (INSTITUTIONAL) ---
-        USD_TO_EUR = 0.91
-        
-        # Récupération des positions actives pour calculer le portefeuille global
+            p_t1 = float(proposal.get("entry_price") or plan.get("p_t1", 0.0))
+            if p_t1 <= 0:
+                return {"status": "error", "message": "Prix d'entrée Tranche 1 invalide"}
+
+            # Extraction ou calcul des tranches
+            b_t1 = float(plan.get("b_t1", 0.0))
+            p_t2 = float(plan.get("p_t2", p_t1 * 0.95))
+            b_t2 = float(plan.get("b_t2", b_t1 * 1.4))
+            p_t3 = float(plan.get("p_t3", p_t2 * 0.93))
+            b_t3 = float(plan.get("b_t3", b_t1 * 1.6))
+
+            # Budget total si absent
+            if b_t1 <= 0:
+                avail_cap = balance_usd if currency == "USD" else balance_eur
+                total_line_budget = avail_cap * 0.20
+                b_t1 = total_line_budget * 0.25
+                b_t2 = total_line_budget * 0.35
+                b_t3 = total_line_budget * 0.40
+
+            qty_t1 = round(b_t1 / p_t1, 4)
+            cost_t1 = round(qty_t1 * p_t1, 2)
+            cost_t1_eur = cost_t1 * rate_to_eur
+
+            qty_t2 = round(b_t2 / p_t2, 4) if p_t2 > 0 else 0
+            qty_t3 = round(b_t3 / p_t3, 4) if p_t3 > 0 else 0
+
+            # Vérification des liquidités pour la Tranche 1
+            if currency == "USD":
+                if balance_usd < cost_t1:
+                    return {"status": "error", "message": f"Fonds USD insuffisants pour Tranche 1 ({balance_usd:.2f} < {cost_t1:.2f})"}
+                new_balance_usd = balance_usd - cost_t1
+                new_balance_eur = balance_eur
+            else:
+                if balance_eur < cost_t1_eur:
+                    return {"status": "error", "message": f"Fonds EUR insuffisants pour Tranche 1 ({balance_eur:.2f} < {cost_t1_eur:.2f})"}
+                new_balance_eur = balance_eur - cost_t1_eur
+                new_balance_usd = balance_usd
+
+            macro_sl = float(plan.get("macro_sl") or proposal.get("stop_loss_price") or (p_t3 * 0.75))
+            tp_nominal = float(plan.get("tp_nominal") or proposal.get("tp1_price") or (p_t1 * 1.03))
+            pru_estime = float(plan.get("pru_cible_estime") or p_t1)
+            tp_relief = float(plan.get("tp_lissage") or (pru_estime * 1.03))
+
+            built_tranches_info = {
+                "grade": proposal.get("grade", plan.get("grade", "BBB")),
+                "active_tranches_count": 1,
+                "current_pru": p_t1,
+                "pru_cible_estime": pru_estime,
+                "macro_sl": macro_sl,
+                "tp_nominal": tp_nominal,
+                "tp_relief": tp_relief,
+                "atr_weekly": plan.get("atr_weekly", 0.0),
+                "atr_daily": plan.get("atr_daily", 0.0),
+                "atr_multiplier": plan.get("atr_multiplier", 3.0),
+                "t1": {
+                    "price": p_t1,
+                    "qty": qty_t1,
+                    "cost": cost_t1,
+                    "status": "FILLED",
+                    "filled_at": datetime.now(timezone.utc).isoformat(),
+                },
+                "t2": {
+                    "price": p_t2,
+                    "qty": qty_t2,
+                    "cost": round(qty_t2 * p_t2, 2),
+                    "status": "PENDING",
+                    "catalyst": f"MM200 Daily ({plan.get('mm200_daily', 0)}) / Fib 50%",
+                },
+                "t3": {
+                    "price": p_t3,
+                    "qty": qty_t3,
+                    "cost": round(qty_t3 * p_t3, 2),
+                    "status": "PENDING",
+                    "catalyst": f"MM200 Hebdo ({plan.get('mm200_weekly', 0)}) / Fib 61.8%",
+                },
+            }
+
+            proposal_id = proposal.get("proposal_id") or f"PAPER_SCALE_{symbol}_{int(datetime.now().timestamp())}"
+
+            with get_db_connection() as conn:
+                with conn.cursor() as cur:
+                    cur.execute("""
+                        INSERT INTO public.paper_trading_positions (
+                            proposal_id, symbol, strategy, status, entry_price, quantity, nominal_invested,
+                            currency, stop_loss_price, tp1_price, tp2_price, trade_plan, tranches_info, created_at
+                        ) VALUES (%s, %s, %s, 'OPEN_T1', %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
+                        ON CONFLICT (proposal_id) DO NOTHING;
+                    """, (
+                        proposal_id,
+                        symbol,
+                        "sniper_scale",
+                        p_t1,
+                        qty_t1,
+                        cost_t1,
+                        currency,
+                        macro_sl,
+                        tp_nominal,
+                        tp_relief,
+                        json.dumps(proposal.get("trade_plan", {})),
+                        json.dumps(built_tranches_info),
+                    ))
+
+                    cur.execute("""
+                        UPDATE public.paper_trading_account
+                        SET balance_eur = %s, balance_usd = %s, updated_at = NOW()
+                        WHERE id = %s;
+                    """, (new_balance_eur, new_balance_usd, account["id"]))
+                    conn.commit()
+
+            logger.info(f"🟢 [Agent 2 Sniper & Scale] Position ouverte {symbol} : T1 exécutée x{qty_t1} @ {p_t1} {currency} (Engagé: {cost_t1} {currency}, SL Macro: {macro_sl})")
+            return {
+                "status": "success",
+                "message": f"Position Sniper & Scale ouverte (Tranche 1 : {cost_t1:.2f} {currency})",
+                "strategy": "sniper_scale",
+            }
+
+        # =========================================================================
+        # BRANCHE B : STRATÉGIE "SNIPER STRICT SL" (Agent 1 - V5 Standard)
+        # =========================================================================
+        entry_price = float(proposal.get("entry_price", 0))
+        sl = float(proposal.get("stop_loss_price", 0))
+        tp1 = float(proposal.get("tp1_price", 0))
+        tp2 = float(proposal.get("tp2_price", 0))
+
+        # Récupération des positions actives pour calculer le portefeuille global Agent 1
         with get_db_connection() as conn:
             with conn.cursor() as cur:
-                cur.execute("SELECT nominal_invested, currency, trade_plan FROM public.paper_trading_positions WHERE status IN ('OPEN', 'TP1_HIT');")
+                cur.execute("SELECT nominal_invested, currency, trade_plan FROM public.paper_trading_positions WHERE strategy = 'sniper_strict' AND status IN ('OPEN', 'TP1_HIT');")
                 active_positions = cur.fetchall()
-                
-        invested_eur = 0
-        invested_usd = 0
+
+        invested_eur = 0.0
+        invested_usd = 0.0
         sector_exposure_eur = {}
-        
+
         for pos in active_positions:
             nom_pos = float(pos[0] or 0)
             cur_pos = pos[1]
             trade_plan_json = pos[2] or {}
-            
-            # Conversion en EUR pour l'équivalent portefeuille
-            nom_pos_eur = nom_pos if cur_pos == "EUR" else nom_pos * USD_TO_EUR
-            
+            rate_pos = EXCHANGE_RATES_TO_EUR.get(cur_pos, 1.0)
+            nom_pos_eur = nom_pos * rate_pos
+
             if cur_pos == "USD":
                 invested_usd += nom_pos
             else:
                 invested_eur += nom_pos
-                
-            # Cumul de l'exposition sectorielle
+
             if isinstance(trade_plan_json, dict):
-                sector = trade_plan_json.get("sector", "Unknown")
-                sector_exposure_eur[sector] = sector_exposure_eur.get(sector, 0) + nom_pos_eur
-                
+                sec = trade_plan_json.get("sector", "Unknown")
+                sector_exposure_eur[sec] = sector_exposure_eur.get(sec, 0) + nom_pos_eur
+
         total_cash_eur_equiv = balance_eur + (balance_usd * USD_TO_EUR)
         total_invested_eur_equiv = invested_eur + (invested_usd * USD_TO_EUR)
         global_portfolio_value_eur = total_cash_eur_equiv + total_invested_eur_equiv
-        
-        cost_in_eur = cost if currency == "EUR" else cost * USD_TO_EUR
-        projected_cash_eur_equiv = total_cash_eur_equiv - cost_in_eur
-        
-        # Règle 1: Cash Reserve Ratio (25% minimum)
-        if projected_cash_eur_equiv < global_portfolio_value_eur * 0.25:
-            logger.warning(f"❌ Paper Trade rejeté pour {symbol}: Violation de la réserve de cash. (Résiduel projeté: {projected_cash_eur_equiv:.2f}€ < Min 25%: {global_portfolio_value_eur * 0.25:.2f}€)")
-            return {
-                "status": "error", 
-                "message": f"Violation Risque: Cash reserve résiduel ({projected_cash_eur_equiv:.2f}€) < 25% du portefeuille ({global_portfolio_value_eur * 0.25:.2f}€)"
-            }
-            
-        # Règle 2: Limite de position individuelle (Max 20% par ligne)
-        if cost_in_eur > global_portfolio_value_eur * 0.20:
-            logger.warning(f"❌ Paper Trade rejeté pour {symbol}: Violation limite position 20%. (Taille: {cost_in_eur:.2f}€ > Max: {global_portfolio_value_eur * 0.20:.2f}€)")
-            return {
-                "status": "error", 
-                "message": f"Violation Risque: Ligne ({cost_in_eur:.2f}€) dépasse le max de 20% du portefeuille ({global_portfolio_value_eur * 0.20:.2f}€)"
-            }
-            
-        # Règle 3: Diversification Devises (Max 60% d'exposition sur une seule devise)
-        projected_target_curr_invested_eur = (invested_usd * USD_TO_EUR + cost_in_eur) if currency == "USD" else (invested_eur + cost_in_eur)
-        if projected_target_curr_invested_eur > global_portfolio_value_eur * 0.60:
-            logger.warning(f"❌ Paper Trade rejeté pour {symbol}: Violation Diversification devise {currency}. (Exp projetée: {projected_target_curr_invested_eur:.2f}€ > Max 60%: {global_portfolio_value_eur * 0.60:.2f}€)")
-            return {
-                "status": "error", 
-                "message": f"Violation Diversification: L'exposition globale sur {currency} dépasserait 60% du portefeuille."
-            }
-            
-        # Règle 4: Diversification Sectorielle (Max 30% par secteur)
-        trade_plan_proposal = proposal.get("trade_plan", {})
-        proposal_sector = trade_plan_proposal.get("sector", "Unknown")
-        
-        projected_sector_exposure_eur = sector_exposure_eur.get(proposal_sector, 0) + cost_in_eur
-        if projected_sector_exposure_eur > global_portfolio_value_eur * 0.30:
-            logger.warning(f"❌ Paper Trade rejeté pour {symbol}: Violation Sectorielle pour {proposal_sector}. (Exp projetée: {projected_sector_exposure_eur:.2f}€ > Max 30%: {global_portfolio_value_eur * 0.30:.2f}€)")
-            return {
-                "status": "error", 
-                "message": f"Violation Sectorielle: Le secteur '{proposal_sector}' dépasserait la limite de 30% du portefeuille."
-            }
-        # -----------------------------------------------------
 
-        # 2. Mise à jour de la base de données
+        from src.risk_manager import calculate_trade_sizing
+        macro_regime = proposal.get("macro_regime", "RISK-ON")
+        global_portfolio_currency = global_portfolio_value_eur if currency == "EUR" else (global_portfolio_value_eur / USD_TO_EUR)
+
+        sizing_plan = calculate_trade_sizing(
+            capital_total=global_portfolio_currency,
+            entry_price=entry_price,
+            stop_loss_price=sl,
+            macro_regime=macro_regime,
+        )
+
+        quantity = sizing_plan["shares_count"]
+        cost = sizing_plan["actual_nominal"]
+
+        if quantity <= 0 or cost <= 0:
+            return {"status": "error", "message": "Quantité nulle (SL trop large ou capital insuffisant)"}
+
+        # Plafond de ligne 20% et contraintes de liquidité
+        max_cost_line = global_portfolio_value_eur * 0.20
+        max_cost_cash = max(0.0, total_cash_eur_equiv - (global_portfolio_value_eur * 0.25))
+        max_allowed_cost_eur = min(max_cost_line, max_cost_cash)
+
+        cost_in_eur = cost * rate_to_eur
+        if cost_in_eur > max_allowed_cost_eur:
+            if max_allowed_cost_eur < (entry_price * rate_to_eur):
+                return {"status": "error", "message": f"Violation Règles de Risque : budget autorisé ({max_allowed_cost_eur:.2f}€) insuffisant."}
+            cost_in_eur = max_allowed_cost_eur
+            cost = cost_in_eur / rate_to_eur
+            quantity = round(cost / entry_price, 4)
+            cost = quantity * entry_price
+            cost_in_eur = cost * rate_to_eur
+
+        # Débit compte Agent 1
+        if currency == "USD":
+            if balance_usd < cost:
+                if balance_usd > entry_price:
+                    quantity = round(balance_usd / entry_price, 4)
+                    cost = quantity * entry_price
+                    cost_in_eur = cost * rate_to_eur
+                else:
+                    return {"status": "error", "message": f"Fonds USD insuffisants ({balance_usd:.2f} < {cost:.2f})"}
+            new_balance_usd = balance_usd - cost
+            new_balance_eur = balance_eur
+        else:
+            if balance_eur < cost_in_eur:
+                if balance_eur > (entry_price * rate_to_eur):
+                    quantity = round(balance_eur / (entry_price * rate_to_eur), 4)
+                    cost = quantity * entry_price
+                    cost_in_eur = cost * rate_to_eur
+                else:
+                    return {"status": "error", "message": f"Fonds EUR insuffisants ({balance_eur:.2f}€ < {cost_in_eur:.2f}€)"}
+            new_balance_eur = balance_eur - cost_in_eur
+            new_balance_usd = balance_usd
+
+        proposal_id = proposal.get("proposal_id") or f"PAPER_SNIPER_{symbol}_{int(datetime.now().timestamp())}"
+
         with get_db_connection() as conn:
             with conn.cursor() as cur:
-                # Créer la position
-                cur.execute(
-                    """
+                cur.execute("""
                     INSERT INTO public.paper_trading_positions (
-                        proposal_id, symbol, status, entry_price, quantity, nominal_invested,
+                        proposal_id, symbol, strategy, status, entry_price, quantity, nominal_invested,
                         currency, stop_loss_price, tp1_price, tp2_price, trade_plan, created_at
-                    ) VALUES (%s, %s, 'OPEN', %s, %s, %s, %s, %s, %s, %s, %s, NOW())
+                    ) VALUES (%s, %s, %s, 'OPEN', %s, %s, %s, %s, %s, %s, %s, %s, NOW())
                     ON CONFLICT (proposal_id) DO NOTHING;
-                """,
-                    (
-                        proposal.get("proposal_id"),
-                        symbol,
-                        entry_price,
-                        quantity,
-                        nominal,
-                        currency,
-                        proposal.get("stop_loss_price"),
-                        proposal.get("tp1_price"),
-                        proposal.get("tp2_price"),
-                        json.dumps(proposal.get("trade_plan", {})),
-                    ),
-                )
+                """, (
+                    proposal_id,
+                    symbol,
+                    "sniper_strict",
+                    entry_price,
+                    quantity,
+                    cost,
+                    currency,
+                    sl,
+                    tp1,
+                    tp2,
+                    json.dumps(proposal.get("trade_plan", {})),
+                ))
 
-                # Déduire les fonds
-                cur.execute(
-                    """
+                cur.execute("""
                     UPDATE public.paper_trading_account
                     SET balance_eur = %s, balance_usd = %s, updated_at = NOW()
                     WHERE id = %s;
-                """,
-                    (new_balance_eur, new_balance_usd, account["id"]),
-                )
-
+                """, (new_balance_eur, new_balance_usd, account["id"]))
                 conn.commit()
-                logger.info(
-                    f"✅ Paper Trade Exécuté: {symbol} x{quantity} ({nominal} {currency})"
-                )
-                return {"status": "success", "message": "Position virtuelle ouverte"}
+
+        logger.info(f"✅ [Agent 1 Sniper Strict] Paper Trade Exécuté : {symbol} x{quantity} ({cost:.2f} {currency})")
+        return {"status": "success", "message": "Position Sniper Strict ouverte", "strategy": "sniper_strict"}
+
     except Exception as e:
-        logger.error(f"⚠️ Erreur execute_paper_trade : {e}")
+        logger.error(f"⚠️ Erreur execute_paper_trade : {e}", exc_info=True)
         return {"status": "error", "message": str(e)}
 
 
 def update_paper_positions(current_prices):
     """
-    Vérifie les positions ouvertes par rapport aux prix actuels du marché (current_prices).
-    current_prices est un dict: {'AAPL': 150.2, ...}
+    Vérifie et met à jour en temps réel l'ensemble des positions ouvertes pour les deux agents concurrents.
+      - Agent 1 (sniper_strict) : Stop-Loss strict 1 ATR, TP1 (50% + Move SL à BE), TP2.
+      - Agent 2 (sniper_scale) :
+          * Exécution Tranche 2 si prix <= Tranche 2 -> Nouveau PRU moyen calculé, TP bascule sur PRU + 3%.
+          * Exécution Tranche 3 si prix <= Tranche 3 -> Nouveau PRU moyen calculé, TP bascule sur PRU + 3%.
+          * Sortie de Soulagement (PRU + 3%) si lissage actif.
+          * Sortie Nominal TP1 (MM20/VWAP) si seule T1 a été engagée.
+          * Stop-Loss Macro de cycle (invalidation ultime sous T3).
     """
     try:
         with get_db_connection() as conn:
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
-                cur.execute(
-                    "SELECT * FROM public.paper_trading_positions WHERE status IN ('OPEN', 'TP1_HIT');"
-                )
+                cur.execute("""
+                    SELECT * FROM public.paper_trading_positions 
+                    WHERE status IN ('OPEN', 'OPEN_T1', 'T2_ACTIVE', 'T3_ACTIVE', 'TP1_HIT');
+                """)
                 positions = cur.fetchall()
-
-                account = get_paper_account()
-                if not account:
+                if not positions:
                     return
-                balance_eur = float(account["balance_eur"])
-                balance_usd = float(account["balance_usd"])
+
+                accounts = get_all_paper_accounts()
 
                 for pos in positions:
                     symbol = pos["symbol"]
                     if symbol not in current_prices:
                         continue
 
-                    current_price = current_prices[symbol]
-                    sl = float(pos["stop_loss_price"] or 0)
-                    tp1 = float(pos["tp1_price"] or 0)
-                    tp2 = float(pos["tp2_price"] or 0)
+                    current_price = float(current_prices[symbol])
+                    if current_price <= 0:
+                        continue
+
+                    strat = pos.get("strategy") or "sniper_strict"
+                    acc = accounts.get(strat) or get_paper_account(strat)
+                    if not acc:
+                        continue
+
                     status = pos["status"]
                     entry = float(pos["entry_price"])
                     qty = float(pos["quantity"])
+                    nominal = float(pos["nominal_invested"])
+                    currency = pos.get("currency", "EUR").upper()
+                    rate_to_eur = EXCHANGE_RATES_TO_EUR.get(currency, 1.0)
 
-                    new_status = status
-                    pnl_to_realize = 0
-                    cash_to_return = 0
+                    # -------------------------------------------------------------
+                    # 1. GESTION AGENT 2 : HYBRIDE "SNIPER & SCALE"
+                    # -------------------------------------------------------------
+                    if strat == "sniper_scale":
+                        tranches = pos.get("tranches_info") or {}
+                        if isinstance(tranches, str):
+                            try:
+                                tranches = json.loads(tranches)
+                            except:
+                                tranches = {}
 
-                    # Logique de déclenchement (Long seulement pour l'instant)
-                    if current_price <= sl:
-                        # Stop Loss Touché
-                        new_status = "STOPPED"
-                        # On vend toute la quantité restante
-                        remaining_qty = qty if status == "OPEN" else qty / 2
-                        cash_to_return = remaining_qty * current_price
-                        # PNL sur cette tranche
-                        pnl_to_realize = (current_price - entry) * remaining_qty
+                        macro_sl = float(pos.get("stop_loss_price") or tranches.get("macro_sl", 0.0))
+                        tp_nominal = float(pos.get("tp1_price") or tranches.get("tp_nominal", entry * 1.03))
+                        tp_relief = float(pos.get("tp2_price") or tranches.get("tp_relief", entry * 1.03))
 
-                    elif status == "OPEN" and tp1 > 0 and current_price >= tp1:
-                        # TP1 Touché
-                        new_status = "TP1_HIT"
-                        # On vend 50% de la quantité
-                        sold_qty = qty / 2
-                        cash_to_return = sold_qty * current_price
-                        pnl_to_realize = (current_price - entry) * sold_qty
-                        # Mise à jour du Stop Loss à Break-Even (Prix d'entrée)
-                        cur.execute(
-                            "UPDATE public.paper_trading_positions SET stop_loss_price = %s WHERE id = %s;",
-                            (entry, pos["id"]),
-                        )
+                        # A. VÉRIFICATION DU STOP-LOSS MACRO (Invalidation Ultime)
+                        if macro_sl > 0 and current_price <= macro_sl:
+                            new_status = "STOPPED_MACRO"
+                            cash_to_return = qty * current_price
+                            pnl_to_realize = (current_price * qty) - nominal
 
-                    elif status == "TP1_HIT" and tp2 > 0 and current_price >= tp2:
-                        # TP2 Touché
-                        new_status = "CLOSED"
-                        # On vend les 50% restants
-                        sold_qty = qty / 2
-                        cash_to_return = sold_qty * current_price
-                        pnl_to_realize = (current_price - entry) * sold_qty
+                            cur.execute("""
+                                UPDATE public.paper_trading_positions
+                                SET status = %s, realized_pnl = %s, closed_at = NOW()
+                                WHERE id = %s;
+                            """, (new_status, pnl_to_realize, pos["id"]))
 
-                    if new_status != status:
-                        # Mettre à jour la position
-                        realized_total = (
-                            float(pos["realized_pnl"] or 0) + pnl_to_realize
-                        )
-                        close_time_sql = (
-                            "NOW()" if new_status in ["CLOSED", "STOPPED"] else "NULL"
-                        )
+                            # Restitution des fonds
+                            if currency == "USD":
+                                acc["balance_usd"] = float(acc["balance_usd"]) + cash_to_return
+                            else:
+                                acc["balance_eur"] = float(acc["balance_eur"]) + (cash_to_return * rate_to_eur)
 
-                        cur.execute(
-                            f"""
-                            UPDATE public.paper_trading_positions
-                            SET status = %s, realized_pnl = %s, closed_at = {close_time_sql}
-                            WHERE id = %s;
-                        """,
-                            (new_status, realized_total, pos["id"]),
-                        )
+                            logger.info(f"🛑 [Agent 2 Sniper & Scale] Macro SL touché pour {symbol} à {current_price} {currency} (Perte: {pnl_to_realize:.2f} {currency})")
 
-                        # Rendre le cash et le PNL
-                        if pos["currency"] == "USD":
-                            balance_usd += cash_to_return
-                        else:
-                            balance_eur += cash_to_return
+                            # Notification Telegram si disponible
+                            try:
+                                from src.notification_engine import send_telegram_message
+                                send_telegram_message(
+                                    f"🛑 <b>STOP-LOSS MACRO EXÉCUTÉ [Sniper & Scale] : {symbol}</b>\n"
+                                    f"• Prix de sortie : {current_price:.2f} {currency}\n"
+                                    f"• PnL Réalisé : {pnl_to_realize:.2f} {currency}\n"
+                                    f"• Tranches engagées : {status}"
+                                )
+                            except:
+                                pass
+                            continue
 
-                        logger.info(
-                            f"🔄 Paper Trade {symbol} -> {new_status}. PNL Réalisé: {pnl_to_realize:.2f} {pos['currency']}"
-                        )
+                        # B. DÉCLENCHEMENT TRANCHE 2 (Renfort Structurel)
+                        t2 = tranches.get("t2", {})
+                        if status in ("OPEN", "OPEN_T1") and t2.get("status") == "PENDING":
+                            p_t2 = float(t2.get("price", 0.0))
+                            if p_t2 > 0 and current_price <= p_t2:
+                                q_t2 = float(t2.get("qty", 0.0))
+                                cost_t2 = float(t2.get("cost", q_t2 * current_price))
+                                cost_t2_eur = cost_t2 * rate_to_eur
 
-                # Mettre à jour le compte
-                cur.execute(
-                    """
-                    UPDATE public.paper_trading_account
-                    SET balance_eur = %s, balance_usd = %s, updated_at = NOW()
-                    WHERE id = %s;
-                """,
-                    (balance_eur, balance_usd, account["id"]),
-                )
+                                # Vérifier le cash disponible pour T2
+                                has_cash = (float(acc["balance_usd"]) >= cost_t2) if currency == "USD" else (float(acc["balance_eur"]) >= cost_t2_eur)
+                                if has_cash:
+                                    if currency == "USD":
+                                        acc["balance_usd"] = float(acc["balance_usd"]) - cost_t2
+                                    else:
+                                        acc["balance_eur"] = float(acc["balance_eur"]) - cost_t2_eur
+
+                                    new_qty = round(qty + q_t2, 4)
+                                    new_nominal = round(nominal + cost_t2, 2)
+                                    new_pru = round(new_nominal / new_qty, 2)
+                                    new_tp_relief = round(new_pru * 1.03, 2)
+
+                                    t2["status"] = "FILLED"
+                                    t2["filled_price"] = current_price
+                                    t2["filled_at"] = datetime.now(timezone.utc).isoformat()
+                                    tranches["t2"] = t2
+                                    tranches["active_tranches_count"] = 2
+                                    tranches["current_pru"] = new_pru
+                                    tranches["tp_relief"] = new_tp_relief
+
+                                    cur.execute("""
+                                        UPDATE public.paper_trading_positions
+                                        SET status = 'T2_ACTIVE', entry_price = %s, quantity = %s, nominal_invested = %s,
+                                            tp2_price = %s, tranches_info = %s
+                                        WHERE id = %s;
+                                    """, (new_pru, new_qty, new_nominal, new_tp_relief, json.dumps(tranches), pos["id"]))
+
+                                    logger.info(f"🔄 [Agent 2 Sniper & Scale] TRANCHE 2 ACTIVÉE : {symbol} x{q_t2} @ {current_price} {currency}. Nouveau PRU : {new_pru} {currency} (TP Relief : {new_tp_relief})")
+
+                                    try:
+                                        from src.notification_engine import send_telegram_message
+                                        send_telegram_message(
+                                            f"🦅 <b>TRANCHE 2 ACTIVÉE [Sniper & Scale] : {symbol}</b>\n"
+                                            f"• Achat Renfort : {q_t2} actions @ {current_price:.2f} {currency}\n"
+                                            f"• Nouveau PRU Moyen : <b>{new_pru:.2f} {currency}</b>\n"
+                                            f"• Objectif Soulagement (PRU + 3%) : <b>{new_tp_relief:.2f} {currency}</b>"
+                                        )
+                                    except:
+                                        pass
+                                    continue
+
+                        # C. DÉCLENCHEMENT TRANCHE 3 (Capitulation Macro)
+                        t3 = tranches.get("t3", {})
+                        if status in ("T2_ACTIVE", "OPEN", "OPEN_T1") and t3.get("status") == "PENDING":
+                            p_t3 = float(t3.get("price", 0.0))
+                            if p_t3 > 0 and current_price <= p_t3:
+                                q_t3 = float(t3.get("qty", 0.0))
+                                cost_t3 = float(t3.get("cost", q_t3 * current_price))
+                                cost_t3_eur = cost_t3 * rate_to_eur
+
+                                has_cash = (float(acc["balance_usd"]) >= cost_t3) if currency == "USD" else (float(acc["balance_eur"]) >= cost_t3_eur)
+                                if has_cash:
+                                    if currency == "USD":
+                                        acc["balance_usd"] = float(acc["balance_usd"]) - cost_t3
+                                    else:
+                                        acc["balance_eur"] = float(acc["balance_eur"]) - cost_t3_eur
+
+                                    new_qty = round(qty + q_t3, 4)
+                                    new_nominal = round(nominal + cost_t3, 2)
+                                    new_pru = round(new_nominal / new_qty, 2)
+                                    new_tp_relief = round(new_pru * 1.03, 2)
+
+                                    t3["status"] = "FILLED"
+                                    t3["filled_price"] = current_price
+                                    t3["filled_at"] = datetime.now(timezone.utc).isoformat()
+                                    tranches["t3"] = t3
+                                    tranches["active_tranches_count"] = 3
+                                    tranches["current_pru"] = new_pru
+                                    tranches["tp_relief"] = new_tp_relief
+
+                                    cur.execute("""
+                                        UPDATE public.paper_trading_positions
+                                        SET status = 'T3_ACTIVE', entry_price = %s, quantity = %s, nominal_invested = %s,
+                                            tp2_price = %s, tranches_info = %s
+                                        WHERE id = %s;
+                                    """, (new_pru, new_qty, new_nominal, new_tp_relief, json.dumps(tranches), pos["id"]))
+
+                                    logger.info(f"🔄 [Agent 2 Sniper & Scale] TRANCHE 3 (CAPITULATION) ACTIVÉE : {symbol} x{q_t3} @ {current_price} {currency}. Nouveau PRU : {new_pru} {currency}")
+                                    try:
+                                        from src.notification_engine import send_telegram_message
+                                        send_telegram_message(
+                                            f"🚨 <b>TRANCHE 3 CAPITULATION [Sniper & Scale] : {symbol}</b>\n"
+                                            f"• Achat Panique : {q_t3} actions @ {current_price:.2f} {currency}\n"
+                                            f"• PRU Final Forteresse : <b>{new_pru:.2f} {currency}</b>\n"
+                                            f"• Cible Sortie Soulagement : <b>{new_tp_relief:.2f} {currency}</b>"
+                                        )
+                                    except:
+                                        pass
+                                    continue
+
+                        # D. SORTIE DE SOULAGEMENT (Relief Exit à PRU + 3%)
+                        if status in ("T2_ACTIVE", "T3_ACTIVE") and tp_relief > 0 and current_price >= tp_relief:
+                            new_status = "CLOSED_RELIEF"
+                            cash_to_return = qty * current_price
+                            pnl_to_realize = (current_price * qty) - nominal
+
+                            cur.execute("""
+                                UPDATE public.paper_trading_positions
+                                SET status = %s, realized_pnl = %s, closed_at = NOW()
+                                WHERE id = %s;
+                            """, (new_status, pnl_to_realize, pos["id"]))
+
+                            if currency == "USD":
+                                acc["balance_usd"] = float(acc["balance_usd"]) + cash_to_return
+                            else:
+                                acc["balance_eur"] = float(acc["balance_eur"]) + (cash_to_return * rate_to_eur)
+
+                            logger.info(f"🏆 [Agent 2 Sniper & Scale] SORTIE DE SOULAGEMENT VALIDÉE : {symbol} @ {current_price} {currency} (Gain net: +{pnl_to_realize:.2f} {currency})")
+
+                            try:
+                                from src.notification_engine import send_telegram_message
+                                send_telegram_message(
+                                    f"🏆 <b>SORTIE SOULAGEMENT VALIDÉE (PRU + 3%) [Sniper & Scale] : {symbol}</b>\n"
+                                    f"• Sortie complète : {qty} actions @ {current_price:.2f} {currency}\n"
+                                    f"• PRU d'entrée moyen : {entry:.2f} {currency}\n"
+                                    f"• <b>Gain Net Réalisé : +{pnl_to_realize:.2f} {currency} (+3.0%)</b>"
+                                )
+                            except:
+                                pass
+                            continue
+
+                        # E. SORTIE NOMINALE T1 SEULE (MM20 / VWAP)
+                        if status in ("OPEN", "OPEN_T1") and tp_nominal > 0 and current_price >= tp_nominal:
+                            new_status = "CLOSED_T1_PROFIT"
+                            cash_to_return = qty * current_price
+                            pnl_to_realize = (current_price * qty) - nominal
+
+                            cur.execute("""
+                                UPDATE public.paper_trading_positions
+                                SET status = %s, realized_pnl = %s, closed_at = NOW()
+                                WHERE id = %s;
+                            """, (new_status, pnl_to_realize, pos["id"]))
+
+                            if currency == "USD":
+                                acc["balance_usd"] = float(acc["balance_usd"]) + cash_to_return
+                            else:
+                                acc["balance_eur"] = float(acc["balance_eur"]) + (cash_to_return * rate_to_eur)
+
+                            logger.info(f"🎯 [Agent 2 Sniper & Scale] TP1 NOMINAL ATTEINT : {symbol} @ {current_price} {currency} (Gain: +{pnl_to_realize:.2f} {currency})")
+                            try:
+                                from src.notification_engine import send_telegram_message
+                                send_telegram_message(
+                                    f"🎯 <b>TAKE PROFIT NOMINAL T1 [Sniper & Scale] : {symbol}</b>\n"
+                                    f"• Sortie à la MM20 / VWAP : {current_price:.2f} {currency}\n"
+                                    f"• <b>Gain Net Réalisé : +{pnl_to_realize:.2f} {currency}</b>"
+                                )
+                            except:
+                                pass
+                            continue
+
+                    # -------------------------------------------------------------
+                    # 2. GESTION AGENT 1 : "SNIPER STRICT SL" (Original)
+                    # -------------------------------------------------------------
+                    else:
+                        sl = float(pos["stop_loss_price"] or 0)
+                        tp1 = float(pos["tp1_price"] or 0)
+                        tp2 = float(pos["tp2_price"] or 0)
+
+                        new_status = status
+                        pnl_to_realize = 0.0
+                        cash_to_return = 0.0
+
+                        if current_price <= sl and sl > 0:
+                            if status == "TP1_HIT":
+                                new_status = "STOP_BE"
+                            else:
+                                new_status = "STOPPED"
+                            remaining_qty = qty if status == "OPEN" else qty / 2
+                            cash_to_return = remaining_qty * current_price
+                            pnl_to_realize = (current_price - entry) * remaining_qty
+
+                        elif status == "OPEN" and tp1 > 0 and current_price >= tp1:
+                            new_status = "TP1_HIT"
+                            sold_qty = qty / 2
+                            cash_to_return = sold_qty * current_price
+                            pnl_to_realize = (current_price - entry) * sold_qty
+                            cur.execute(
+                                "UPDATE public.paper_trading_positions SET stop_loss_price = %s WHERE id = %s;",
+                                (entry, pos["id"]),
+                            )
+
+                        elif status == "TP1_HIT" and tp2 > 0 and current_price >= tp2:
+                            new_status = "CLOSED"
+                            sold_qty = qty / 2
+                            cash_to_return = sold_qty * current_price
+                            pnl_to_realize = (current_price - entry) * sold_qty
+
+                        if new_status != status:
+                            realized_total = float(float(pos["realized_pnl"] or 0) + float(pnl_to_realize))
+                            close_time_sql = "NOW()" if new_status in ["CLOSED", "STOPPED", "STOP_BE"] else "NULL"
+
+                            cur.execute(f"""
+                                UPDATE public.paper_trading_positions
+                                SET status = %s, realized_pnl = %s, closed_at = {close_time_sql}
+                                WHERE id = %s;
+                            """, (new_status, realized_total, pos["id"]))
+
+                            if currency == "USD":
+                                acc["balance_usd"] = float(acc["balance_usd"]) + cash_to_return
+                            else:
+                                acc["balance_eur"] = float(acc["balance_eur"]) + cash_to_return
+
+                            logger.info(f"🔄 [Agent 1 Sniper Strict] {symbol} -> {new_status}. PNL Réalisé: {pnl_to_realize:.2f} {currency}")
+
+                            # Notification Telegram Agent 1 pour les sorties et prises de profit
+                            try:
+                                from src.notification_engine import send_telegram_message
+                                cur_s = "€" if currency == "EUR" else "$"
+                                if new_status == "TP1_HIT":
+                                    msg = (
+                                        f"🎯 <b>TAKE PROFIT 1 ATTEINT [AGENT 1 : SNIPER STRICT] : {symbol}</b>\n\n"
+                                        f"• <b>Cours Actuel :</b> {current_price:.2f} {cur_s}\n"
+                                        f"• <b>Vente 50% exécutée :</b> +{pnl_to_realize:.2f} {cur_s}\n"
+                                        f"• 🛡️ <b>Sécurisation :</b> Stop-Loss ajusté au PRU (Breakeven @ {entry:.2f} {cur_s})\n"
+                                        f"• <i>Objectif TP2 en cours sur les 50% restants.</i>"
+                                    )
+                                    send_telegram_message(msg)
+                                elif new_status == "CLOSED":
+                                    msg = (
+                                        f"🎉 <b>TAKE PROFIT 2 ATTEINT (CLÔTURE) [AGENT 1 : SNIPER STRICT] : {symbol}</b>\n\n"
+                                        f"• <b>Cours de Sortie :</b> {current_price:.2f} {cur_s}\n"
+                                        f"• <b>Gain 50% solde :</b> +{pnl_to_realize:.2f} {cur_s}\n"
+                                        f"• 🏆 <b>GAIN NET TOTAL RÉALISÉ : +{realized_total:.2f} {cur_s}</b>\n"
+                                        f"• <i>Position entièrement soldée avec succès.</i>"
+                                    )
+                                    send_telegram_message(msg)
+                                elif new_status == "STOP_BE":
+                                    msg = (
+                                        f"🛡️ <b>SORTIE BREAKEVEN [AGENT 1 : SNIPER STRICT] : {symbol}</b>\n\n"
+                                        f"• <b>Cours de Sortie :</b> {current_price:.2f} {cur_s} (PRU)\n"
+                                        f"• <b>Solde 50% coupé au point d'entrée</b>\n"
+                                        f"• 💰 <b>Gain Net Total Préservé : +{realized_total:.2f} {cur_s}</b>"
+                                    )
+                                    send_telegram_message(msg)
+                                elif new_status == "STOPPED":
+                                    msg = (
+                                        f"🛑 <b>STOP-LOSS 1 ATR EXÉCUTÉ [AGENT 1 : SNIPER STRICT] : {symbol}</b>\n\n"
+                                        f"• <b>Cours de Sortie :</b> {current_price:.2f} {cur_s} (Seuil SL: {sl:.2f} {cur_s})\n"
+                                        f"• <b>Perte Réalisée :</b> {pnl_to_realize:.2f} {cur_s}\n"
+                                        f"• <i>Discipline institutionnelle : perte coupée strictement à 1 ATR.</i>"
+                                    )
+                                    send_telegram_message(msg)
+                            except Exception as e_tg_ag1:
+                                logger.error(f"Erreur notification Telegram Agent 1 sortie: {e_tg_ag1}")
+
+                # Sauvegarder les soldes de tous les comptes modifiés
+                for strat_name, acc_data in accounts.items():
+                    cur.execute("""
+                        UPDATE public.paper_trading_account
+                        SET balance_eur = %s, balance_usd = %s, updated_at = NOW()
+                        WHERE id = %s;
+                    """, (float(acc_data["balance_eur"]), float(acc_data["balance_usd"]), acc_data["id"]))
 
                 conn.commit()
+
     except Exception as e:
-        logger.error(f"⚠️ Erreur update_paper_positions : {e}")
+        logger.error(f"⚠️ Erreur update_paper_positions : {e}", exc_info=True)
+
+
+def calculate_strategy_stats(positions, initial_capital_eur=10000.0):
+    """Calcule les métriques de performance institutionnelles pour une série de positions."""
+    closed = [p for p in positions if p["status"] not in ("OPEN", "OPEN_T1", "T2_ACTIVE", "T3_ACTIVE", "TP1_HIT")]
+    active = [p for p in positions if p["status"] in ("OPEN", "OPEN_T1", "T2_ACTIVE", "T3_ACTIVE", "TP1_HIT")]
+
+    total_closed = len(closed)
+    wins = [p for p in closed if float(p.get("realized_pnl") or 0) > 0]
+    losses = [p for p in closed if float(p.get("realized_pnl") or 0) < 0]
+    breakevens = [p for p in closed if float(p.get("realized_pnl") or 0) == 0]
+
+    win_count = len(wins)
+    loss_count = len(losses)
+    win_rate = round((win_count / total_closed * 100), 1) if total_closed > 0 else 0.0
+
+    pnl_eur = sum(
+        float(p.get("realized_pnl") or 0) * (EXCHANGE_RATES_TO_EUR.get(p.get("currency", "EUR"), 1.0))
+        for p in closed
+    )
+    pnl_usd = sum(
+        float(p.get("realized_pnl") or 0)
+        for p in closed
+        if p.get("currency") == "USD"
+    )
+
+    gross_profit = sum(
+        float(p.get("realized_pnl") or 0) * (EXCHANGE_RATES_TO_EUR.get(p.get("currency", "EUR"), 1.0))
+        for p in wins
+    )
+    gross_loss = abs(sum(
+        float(p.get("realized_pnl") or 0) * (EXCHANGE_RATES_TO_EUR.get(p.get("currency", "EUR"), 1.0))
+        for p in losses
+    ))
+
+    profit_factor = round(gross_profit / gross_loss, 2) if gross_loss > 0 else (round(gross_profit, 2) if gross_profit > 0 else 0.0)
+
+    avg_gain = round(gross_profit / win_count, 2) if win_count > 0 else 0.0
+    avg_loss = round(gross_loss / loss_count, 2) if loss_count > 0 else 0.0
+
+    return {
+        "total_trades": total_closed,
+        "active_trades": len(active),
+        "win_count": win_count,
+        "loss_count": loss_count,
+        "breakeven_count": len(breakevens),
+        "win_rate": win_rate,
+        "profit_factor": profit_factor,
+        "pnl_eur": round(pnl_eur, 2),
+        "pnl_usd": round(pnl_usd, 2),
+        "gross_profit_eur": round(gross_profit, 2),
+        "gross_loss_eur": round(gross_loss, 2),
+        "avg_gain_eur": avg_gain,
+        "avg_loss_eur": avg_loss,
+    }
 
 
 def get_paper_trading_data():
-    """Récupère l'intégralité des données du simulateur pour l'interface web."""
+    """Récupère l'intégralité des données du simulateur pour l'interface web (Multi-Agents)."""
     try:
         with get_db_connection() as conn:
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
-                # Compte
-                cur.execute("SELECT * FROM public.paper_trading_account LIMIT 1;")
-                account = cur.fetchone() or {}
+                accounts = get_all_paper_accounts()
 
                 # Positions actives
-                cur.execute(
-                    "SELECT * FROM public.paper_trading_positions WHERE status IN ('OPEN', 'TP1_HIT') ORDER BY created_at DESC;"
-                )
+                cur.execute("""
+                    SELECT * FROM public.paper_trading_positions 
+                    WHERE status IN ('OPEN', 'OPEN_T1', 'T2_ACTIVE', 'T3_ACTIVE', 'TP1_HIT') 
+                    ORDER BY created_at DESC;
+                """)
                 active_positions = cur.fetchall()
 
-                # Historique (limité aux 50 derniers)
-                cur.execute(
-                    "SELECT * FROM public.paper_trading_positions WHERE status NOT IN ('OPEN', 'TP1_HIT') ORDER BY closed_at DESC LIMIT 50;"
-                )
+                # Historique complet
+                cur.execute("""
+                    SELECT * FROM public.paper_trading_positions 
+                    WHERE status NOT IN ('OPEN', 'OPEN_T1', 'T2_ACTIVE', 'T3_ACTIVE', 'TP1_HIT') 
+                    ORDER BY closed_at DESC LIMIT 100;
+                """)
                 history = cur.fetchall()
 
+                # Séparation par stratégie
+                active_sniper = [p for p in active_positions if (p.get("strategy") or "sniper_strict") == "sniper_strict"]
+                active_scale = [p for p in active_positions if (p.get("strategy") or "") == "sniper_scale"]
+
+                history_sniper = [p for p in history if (p.get("strategy") or "sniper_strict") == "sniper_strict"]
+                history_scale = [p for p in history if (p.get("strategy") or "") == "sniper_scale"]
+
+                stats_sniper = calculate_strategy_stats(history_sniper + active_sniper)
+                stats_scale = calculate_strategy_stats(history_scale + active_scale)
+                stats_global = calculate_strategy_stats(history + active_positions)
+
                 return {
-                    "account": account,
+                    "account": accounts.get("sniper_strict") or {},
+                    "accounts": accounts,
                     "active_positions": active_positions,
                     "history": history,
+                    "by_strategy": {
+                        "sniper_strict": {
+                            "account": accounts.get("sniper_strict") or {},
+                            "active_positions": active_sniper,
+                            "history": history_sniper,
+                            "stats": stats_sniper,
+                            "name": "Agent 1 : Sniper Strict (1 ATR)",
+                            "description": "Stratégie Sniper V1 avec Stop-Loss strict à 1 ATR et TP1 + Step Stop BE",
+                        },
+                        "sniper_scale": {
+                            "account": accounts.get("sniper_scale") or {},
+                            "active_positions": active_scale,
+                            "history": history_scale,
+                            "stats": stats_scale,
+                            "name": "Agent 2 : Sniper & Scale (Hybride)",
+                            "description": "Stratégie Hybride avec lissage en 3 Tranches (25%/35%/40%), Stop Macro élargi et Sortie Soulagement",
+                        },
+                    },
+                    "stats": stats_global,
                 }
     except Exception as e:
-        logger.error(f"⚠️ Erreur get_paper_trading_data: {e}")
-        return {"account": {}, "active_positions": [], "history": []}
+        logger.error(f"⚠️ Erreur get_paper_trading_data: {e}", exc_info=True)
+        return {"account": {}, "accounts": {}, "active_positions": [], "history": [], "by_strategy": {}, "stats": {}}
 
 
 if __name__ == "__main__":

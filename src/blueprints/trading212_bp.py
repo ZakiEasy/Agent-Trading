@@ -84,6 +84,9 @@ from src.trading212_connector import (
     cancel_all_trading212_orders,
     get_trading212_open_orders,
     check_trading212_api_permissions,
+    get_trading212_cash,
+    get_trading212_open_positions,
+    set_runtime_trading212_config,
 )
 from src.order_guardrails import guardrails_engine, STRATEGY_GRID_PROFILES
 from src.trading212_execution_engine import execution_engine
