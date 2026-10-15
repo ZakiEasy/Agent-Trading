@@ -3296,13 +3296,40 @@
                     </div>
                 </div>
 
-                <!-- Paper Trading Chart -->
+                <!-- Paper Trading Chart (Duel Multi-Agents) -->
                 <div class="glass-card" style="margin-bottom: 1.5rem;">
-                    <div class="card-header">
-                        <h2 class="card-title">📉 Évolution du Capital</h2>
+                    <div class="card-header" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem;">
+                        <div style="display: flex; align-items: center; gap: 0.5rem;">
+                            <h2 class="card-title" style="margin: 0;">📉 Évolution du Capital & Duel des Agents</h2>
+                            <span class="badge badge-primary" id="paper-chart-agent-badge" style="font-size: 0.75rem;">🏆 Duel Comparatif</span>
+                        </div>
+                        <!-- Mode toggle buttons: Capital (€), P&L Cumulé (€), Rendement (%) -->
+                        <div style="display: flex; gap: 0.35rem; align-items: center; background: rgba(0,0,0,0.25); padding: 0.25rem 0.35rem; border-radius: 8px; border: 1px solid rgba(255,255,255,0.06);">
+                            <button id="chart-btn-capital" class="btn btn-primary" onclick="changePaperChartMode('capital')" style="padding: 0.25rem 0.65rem; font-size: 0.76rem; border-radius: 6px;">Capital Total (€)</button>
+                            <button id="chart-btn-pnl" class="btn btn-secondary" onclick="changePaperChartMode('pnl')" style="padding: 0.25rem 0.65rem; font-size: 0.76rem; border-radius: 6px;">P&L Cumulé (€)</button>
+                            <button id="chart-btn-perf" class="btn btn-secondary" onclick="changePaperChartMode('perf')" style="padding: 0.25rem 0.65rem; font-size: 0.76rem; border-radius: 6px;">Performance (%)</button>
+                        </div>
                     </div>
                     <div class="card-body">
-                        <div style="position: relative; height: 250px; width: 100%;">
+                        <!-- Quick legend / metric chips -->
+                        <div style="display: flex; gap: 1.25rem; margin-bottom: 0.85rem; flex-wrap: wrap; font-size: 0.8rem; padding: 0.55rem 0.85rem; background: rgba(255,255,255,0.02); border-radius: 8px; border: 1px solid rgba(255,255,255,0.04); align-items: center;">
+                            <div style="display: flex; align-items: center; gap: 0.45rem;">
+                                <span style="display: inline-block; width: 10px; height: 10px; background: #a78bfa; border-radius: 50%;"></span>
+                                <strong style="color: #a78bfa;">🎯 Agent 1 (Sniper Strict) :</strong>
+                                <span id="chart-legend-sniper-val" style="color: var(--text-color); font-weight: 700;">--</span>
+                            </div>
+                            <div style="display: flex; align-items: center; gap: 0.45rem;">
+                                <span style="display: inline-block; width: 10px; height: 10px; background: #fbbf24; border-radius: 50%;"></span>
+                                <strong style="color: #fbbf24;">🦅 Agent 2 (Sniper & Scale) :</strong>
+                                <span id="chart-legend-scale-val" style="color: var(--text-color); font-weight: 700;">--</span>
+                            </div>
+                            <div style="display: flex; align-items: center; gap: 0.45rem;" id="chart-legend-total-container">
+                                <span style="display: inline-block; width: 10px; height: 10px; background: #10b981; border-radius: 50%;"></span>
+                                <strong style="color: #10b981;">💼 Total Combiné :</strong>
+                                <span id="chart-legend-total-val" style="color: var(--text-color); font-weight: 700;">--</span>
+                            </div>
+                        </div>
+                        <div style="position: relative; height: 280px; width: 100%;">
                             <canvas id="paperCapitalChart"></canvas>
                         </div>
                     </div>
@@ -11260,12 +11287,7 @@ Swing : ${data.jev.swing_prob}% favorable`);
             let usdWins = 0, usdLosses = 0;
             let sumGainsEur = 0, sumLossesEur = 0;
 
-            const chronHistory = [...displayHistory].reverse();
-            let runningCapital = displayEurBalance + (displayUsdBalance * 0.92);
-            const chartLabels = ["Départ"];
-            const chartData = [runningCapital];
-
-            chronHistory.forEach((p) => {
+            displayHistory.forEach((p) => {
                 const pnl = parseFloat(p.realized_pnl || 0);
                 let pnl_eur = pnl;
                 
@@ -11273,7 +11295,7 @@ Swing : ${data.jev.swing_prob}% favorable`);
                     usdPnl += pnl;
                     if (pnl > 0) usdWins++;
                     else if (pnl < 0) usdLosses++;
-                    pnl_eur = pnl * 0.92;
+                    pnl_eur = pnl * 0.91;
                 } else {
                     eurPnl += pnl;
                     if (pnl > 0) eurWins++;
@@ -11282,18 +11304,10 @@ Swing : ${data.jev.swing_prob}% favorable`);
                 
                 if (pnl_eur > 0) sumGainsEur += pnl_eur;
                 else if (pnl_eur < 0) sumLossesEur += Math.abs(pnl_eur);
-                
-                runningCapital += pnl_eur;
-                chartLabels.push(new Date(p.closed_at).toLocaleDateString('fr-FR'));
-                chartData.push(runningCapital.toFixed(2));
             });
 
             const totalWins = eurWins + usdWins;
             const totalLosses = eurLosses + usdLosses;
-            if (chartData.length === 1) {
-                chartLabels.push("Aujourd'hui");
-                chartData.push(runningCapital.toFixed(2));
-            }
 
             const totalTrades = totalWins + totalLosses;
             const winrate = totalTrades > 0 ? ((totalWins / totalTrades) * 100).toFixed(1) : '0.0';
@@ -11348,41 +11362,289 @@ Swing : ${data.jev.swing_prob}% favorable`);
             const elUsdCount = document.getElementById('paper-usd-count');
             if (elUsdCount) elUsdCount.textContent = `${usdWins + usdLosses} trades clôturés (${usdWins} gagnants / ${usdLosses} perdants)`;
 
-            // 6. CHART.JS
+            // 6. DUAL AGENT CHART RENDERING
+            renderPaperCapitalChart(data, filter, currentPaperChartMode);
+        }
+
+        let currentPaperChartMode = 'capital';
+
+        function changePaperChartMode(mode) {
+            currentPaperChartMode = mode;
+            const btnCap = document.getElementById('chart-btn-capital');
+            const btnPnl = document.getElementById('chart-btn-pnl');
+            const btnPerf = document.getElementById('chart-btn-perf');
+            if (btnCap) btnCap.className = mode === 'capital' ? 'btn btn-primary' : 'btn btn-secondary';
+            if (btnPnl) btnPnl.className = mode === 'pnl' ? 'btn btn-primary' : 'btn btn-secondary';
+            if (btnPerf) btnPerf.className = mode === 'perf' ? 'btn btn-primary' : 'btn btn-secondary';
+
+            if (currentPaperData) {
+                renderPaperCapitalChart(currentPaperData, currentPaperFilter, currentPaperChartMode);
+            }
+        }
+
+        function renderPaperCapitalChart(data, filter, mode) {
             const chartCanvas = document.getElementById('paperCapitalChart');
-            if (chartCanvas && typeof Chart !== 'undefined') {
-                if (window.paperChartInstance) {
-                    window.paperChartInstance.destroy();
+            if (!chartCanvas || typeof Chart === 'undefined') return;
+
+            if (window.paperChartInstance) {
+                window.paperChartInstance.destroy();
+                window.paperChartInstance = null;
+            }
+
+            const USD_TO_EUR = 0.91;
+            const sniperData = (data.by_strategy && data.by_strategy.sniper_strict) || {};
+            const scaleData = (data.by_strategy && data.by_strategy.sniper_scale) || {};
+            const sniperAcc = sniperData.account || (data.accounts && data.accounts.sniper_strict) || {};
+            const scaleAcc = scaleData.account || (data.accounts && data.accounts.sniper_scale) || {};
+
+            const initSniperEur = parseFloat(sniperAcc.initial_eur || 10000);
+            const initSniperUsd = parseFloat(sniperAcc.initial_usd || 10000);
+            const initSniperTotal = initSniperEur + (initSniperUsd * USD_TO_EUR);
+
+            const initScaleEur = parseFloat(scaleAcc.initial_eur || 6000);
+            const initScaleUsd = parseFloat(scaleAcc.initial_usd || 10000);
+            const initScaleTotal = initScaleEur + (initScaleUsd * USD_TO_EUR);
+
+            const initGlobalTotal = initSniperTotal + initScaleTotal;
+
+            const currSniperEur = parseFloat(sniperAcc.balance_eur || initSniperEur);
+            const currSniperUsd = parseFloat(sniperAcc.balance_usd || initSniperUsd);
+            const currSniperTotal = currSniperEur + (currSniperUsd * USD_TO_EUR);
+
+            const currScaleEur = parseFloat(scaleAcc.balance_eur || initScaleEur);
+            const currScaleUsd = parseFloat(scaleAcc.balance_usd || initScaleUsd);
+            const currScaleTotal = currScaleEur + (currScaleUsd * USD_TO_EUR);
+
+            // Chronological trades
+            const allClosed = [...(data.history || [])]
+                .filter(p => p && p.closed_at)
+                .sort((a, b) => new Date(a.closed_at) - new Date(b.closed_at));
+
+            const labels = [];
+            const ptsSniper = [];
+            const ptsScale = [];
+            const ptsTotal = [];
+
+            let runSniperCap = initSniperTotal;
+            let runScaleCap = initScaleTotal;
+            let cumSniperPnl = 0.0;
+            let cumScalePnl = 0.0;
+
+            const pushPoints = (lbl, cap1, cap2, pnl1, pnl2) => {
+                labels.push(lbl);
+                if (mode === 'capital') {
+                    ptsSniper.push(parseFloat(cap1.toFixed(2)));
+                    ptsScale.push(parseFloat(cap2.toFixed(2)));
+                    ptsTotal.push(parseFloat((cap1 + cap2).toFixed(2)));
+                } else if (mode === 'pnl') {
+                    ptsSniper.push(parseFloat(pnl1.toFixed(2)));
+                    ptsScale.push(parseFloat(pnl2.toFixed(2)));
+                    ptsTotal.push(parseFloat((pnl1 + pnl2).toFixed(2)));
+                } else { // 'perf'
+                    const p1 = initSniperTotal > 0 ? (pnl1 / initSniperTotal) * 100 : 0;
+                    const p2 = initScaleTotal > 0 ? (pnl2 / initScaleTotal) * 100 : 0;
+                    const pt = initGlobalTotal > 0 ? ((pnl1 + pnl2) / initGlobalTotal) * 100 : 0;
+                    ptsSniper.push(parseFloat(p1.toFixed(2)));
+                    ptsScale.push(parseFloat(p2.toFixed(2)));
+                    ptsTotal.push(parseFloat(pt.toFixed(2)));
                 }
-                const totalPnlEurEquiv = eurPnl + (usdPnl * 0.92);
-                const ctx = chartCanvas.getContext('2d');
-                window.paperChartInstance = new Chart(ctx, {
-                    type: 'line',
-                    data: {
-                        labels: chartLabels,
-                        datasets: [{
-                            label: 'Évolution du Capital (€)',
-                            data: chartData,
-                            borderColor: totalPnlEurEquiv >= 0 ? '#10b981' : '#ef4444',
-                            backgroundColor: totalPnlEurEquiv >= 0 ? 'rgba(16, 185, 129, 0.1)' : 'rgba(239, 68, 68, 0.1)',
-                            borderWidth: 2,
-                            fill: true,
-                            tension: 0.3
-                        }]
+            };
+
+            // 1. Initial Point ("Départ")
+            pushPoints("Départ", runSniperCap, runScaleCap, 0, 0);
+
+            // 2. Timeline of trades
+            allClosed.forEach((t) => {
+                const strat = (t.strategy || 'sniper_strict') === 'sniper_scale' ? 'sniper_scale' : 'sniper_strict';
+                const pnl = parseFloat(t.realized_pnl || 0);
+                const pnl_eur = (t.currency === 'USD') ? pnl * USD_TO_EUR : pnl;
+                const dStr = new Date(t.closed_at).toLocaleDateString('fr-FR', {day: '2-digit', month: '2-digit'});
+
+                if (strat === 'sniper_scale') {
+                    runScaleCap += pnl_eur;
+                    cumScalePnl += pnl_eur;
+                } else {
+                    runSniperCap += pnl_eur;
+                    cumSniperPnl += pnl_eur;
+                }
+
+                pushPoints(dStr, runSniperCap, runScaleCap, cumSniperPnl, cumScalePnl);
+            });
+
+            // 3. Current Point ("Aujourd'hui")
+            const finalSniperPnl = currSniperTotal - initSniperTotal;
+            const finalScalePnl = currScaleTotal - initScaleTotal;
+            pushPoints("Aujourd'hui", currSniperTotal, currScaleTotal, finalSniperPnl, finalScalePnl);
+
+            // Update top chips / metrics
+            const elLegSniper = document.getElementById('chart-legend-sniper-val');
+            const elLegScale = document.getElementById('chart-legend-scale-val');
+            const elLegTotal = document.getElementById('chart-legend-total-val');
+            const elLegTotalContainer = document.getElementById('chart-legend-total-container');
+            const elChartBadge = document.getElementById('paper-chart-agent-badge');
+
+            if (elLegSniper) {
+                if (mode === 'capital') elLegSniper.textContent = currSniperTotal.toLocaleString('fr-FR', {style: 'currency', currency: 'EUR'});
+                else if (mode === 'pnl') elLegSniper.textContent = `${finalSniperPnl >= 0 ? '+' : ''}${finalSniperPnl.toFixed(2)} €`;
+                else elLegSniper.textContent = `${finalSniperPnl >= 0 ? '+' : ''}${((finalSniperPnl / initSniperTotal) * 100).toFixed(2)} %`;
+            }
+            if (elLegScale) {
+                if (mode === 'capital') elLegScale.textContent = currScaleTotal.toLocaleString('fr-FR', {style: 'currency', currency: 'EUR'});
+                else if (mode === 'pnl') elLegScale.textContent = `${finalScalePnl >= 0 ? '+' : ''}${finalScalePnl.toFixed(2)} €`;
+                else elLegScale.textContent = `${finalScalePnl >= 0 ? '+' : ''}${((finalScalePnl / initScaleTotal) * 100).toFixed(2)} %`;
+            }
+            if (elLegTotal) {
+                const finalTot = currSniperTotal + currScaleTotal;
+                const finalTotPnl = finalSniperPnl + finalScalePnl;
+                if (mode === 'capital') elLegTotal.textContent = finalTot.toLocaleString('fr-FR', {style: 'currency', currency: 'EUR'});
+                else if (mode === 'pnl') elLegTotal.textContent = `${finalTotPnl >= 0 ? '+' : ''}${finalTotPnl.toFixed(2)} €`;
+                else elLegTotal.textContent = `${finalTotPnl >= 0 ? '+' : ''}${((finalTotPnl / initGlobalTotal) * 100).toFixed(2)} %`;
+            }
+
+            if (elChartBadge) {
+                if (filter === 'sniper_strict') elChartBadge.textContent = "🎯 Focus Agent 1 (Sniper Strict)";
+                else if (filter === 'sniper_scale') elChartBadge.textContent = "🦅 Focus Agent 2 (Sniper & Scale)";
+                else elChartBadge.textContent = "🏆 Duel Comparatif Multi-Agents";
+            }
+
+            // Datasets definition
+            const datasetSniper = {
+                label: '🎯 Agent 1 : Sniper Strict (1 ATR)',
+                data: ptsSniper,
+                borderColor: '#a78bfa',
+                backgroundColor: filter === 'sniper_strict' ? 'rgba(167, 139, 250, 0.12)' : 'rgba(167, 139, 250, 0.03)',
+                borderWidth: filter === 'sniper_strict' ? 3 : 2,
+                pointRadius: labels.length > 35 ? 0 : 3,
+                pointHoverRadius: 6,
+                fill: filter === 'sniper_strict',
+                tension: 0.25
+            };
+
+            const datasetScale = {
+                label: '🦅 Agent 2 : Sniper & Scale (Lissage 3T)',
+                data: ptsScale,
+                borderColor: '#fbbf24',
+                backgroundColor: filter === 'sniper_scale' ? 'rgba(251, 191, 36, 0.12)' : 'rgba(251, 191, 36, 0.03)',
+                borderWidth: filter === 'sniper_scale' ? 3 : 2.5,
+                pointRadius: labels.length > 35 ? 0 : 3,
+                pointHoverRadius: 6,
+                fill: filter === 'sniper_scale',
+                tension: 0.25
+            };
+
+            const datasetTotal = {
+                label: '💼 Portefeuille Total Combiné',
+                data: ptsTotal,
+                borderColor: '#10b981',
+                backgroundColor: 'rgba(16, 185, 129, 0.04)',
+                borderWidth: 2,
+                borderDash: [5, 4],
+                pointRadius: 0,
+                pointHoverRadius: 5,
+                fill: false,
+                tension: 0.25
+            };
+
+            const datasets = [];
+            if (filter === 'sniper_strict') {
+                datasets.push(datasetSniper);
+                if (elLegTotalContainer) elLegTotalContainer.style.display = 'none';
+            } else if (filter === 'sniper_scale') {
+                datasets.push(datasetScale);
+                if (elLegTotalContainer) elLegTotalContainer.style.display = 'none';
+            } else {
+                datasets.push(datasetSniper);
+                datasets.push(datasetScale);
+                datasets.push(datasetTotal);
+                if (elLegTotalContainer) elLegTotalContainer.style.display = 'flex';
+            }
+
+            const yTitle = mode === 'perf' ? 'Rendement Cumulé (%)' : (mode === 'pnl' ? 'P&L Réalisé Cumulé (€)' : 'Capital Total Portefeuille (€)');
+
+            const ctx = chartCanvas.getContext('2d');
+            window.paperChartInstance = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: datasets
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: {
+                        mode: 'index',
+                        intersect: false
                     },
-                    options: {
-                        responsive: true,
-                        maintainAspectRatio: false,
-                        plugins: {
-                            legend: { display: false }
+                    plugins: {
+                        legend: {
+                            display: true,
+                            position: 'top',
+                            align: 'end',
+                            labels: {
+                                color: '#cbd5e1',
+                                font: { family: 'Outfit, sans-serif', size: 11, weight: '600' },
+                                usePointStyle: true,
+                                pointStyle: 'circle',
+                                boxWidth: 8,
+                                padding: 14
+                            }
                         },
-                        scales: {
-                            x: { display: true, ticks: { color: '#94a3b8' }, grid: { display: false } },
-                            y: { display: true, ticks: { color: '#94a3b8' }, grid: { color: 'rgba(255,255,255,0.05)' } }
+                        tooltip: {
+                            backgroundColor: 'rgba(15, 23, 42, 0.95)',
+                            titleColor: '#f1f5f9',
+                            bodyColor: '#cbd5e1',
+                            borderColor: 'rgba(255, 255, 255, 0.1)',
+                            borderWidth: 1,
+                            padding: 10,
+                            titleFont: { family: 'Outfit, sans-serif', size: 12, weight: '700' },
+                            bodyFont: { family: 'Outfit, sans-serif', size: 11 },
+                            callbacks: {
+                                label: function(context) {
+                                    const val = context.parsed.y;
+                                    const lbl = context.dataset.label || '';
+                                    if (mode === 'perf') {
+                                        return ` ${lbl} : ${(val >= 0 ? '+' : '')}${val.toFixed(2)} %`;
+                                    } else if (mode === 'pnl') {
+                                        return ` ${lbl} : ${(val >= 0 ? '+' : '')}${val.toLocaleString('fr-FR', {minimumFractionDigits: 2})} €`;
+                                    } else {
+                                        return ` ${lbl} : ${val.toLocaleString('fr-FR', {minimumFractionDigits: 2})} €`;
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            display: true,
+                            ticks: {
+                                color: '#94a3b8',
+                                maxTicksLimit: 10,
+                                font: { size: 11 }
+                            },
+                            grid: { display: false }
+                        },
+                        y: {
+                            display: true,
+                            title: {
+                                display: true,
+                                text: yTitle,
+                                color: '#94a3b8',
+                                font: { size: 11, weight: '600' }
+                            },
+                            ticks: {
+                                color: '#94a3b8',
+                                font: { size: 11 },
+                                callback: function(val) {
+                                    if (mode === 'perf') return (val >= 0 ? '+' : '') + val.toFixed(1) + ' %';
+                                    if (mode === 'pnl') return (val >= 0 ? '+' : '') + Math.round(val).toLocaleString('fr-FR') + ' €';
+                                    return Math.round(val).toLocaleString('fr-FR') + ' €';
+                                }
+                            },
+                            grid: { color: 'rgba(255,255,255,0.05)' }
                         }
                     }
-                });
-            }
+                }
+            });
         }
     </script>
 
