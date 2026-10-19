@@ -11187,16 +11187,20 @@ Swing : ${data.jev.swing_prob}% favorable`);
                 const strat = p.strategy || 'sniper_strict';
                 const st = p.status || 'OPEN';
                 if (strat === 'sniper_scale') {
-                    if (st === 'OPEN_T1') return '<span class="badge" style="background: rgba(245, 158, 11, 0.2); color: #fbbf24; border: 1px solid #f59e0b;">T1 Sniper (25%)</span>';
+                    if (st === 'OPEN' || st === 'OPEN_T1') return '<span class="badge" style="background: rgba(245, 158, 11, 0.2); color: #fbbf24; border: 1px solid #f59e0b;">T1 Sniper (25%)</span>';
+                    if (st === 'TP1_HIT') return '<span class="badge badge-success">TP1 (Step Stop BE)</span>';
                     if (st === 'T2_ACTIVE') return '<span class="badge" style="background: rgba(245, 158, 11, 0.35); color: #fbbf24; border: 1px solid #f59e0b;">T2 Renfort (60%)</span>';
                     if (st === 'T3_ACTIVE') return '<span class="badge" style="background: rgba(239, 68, 68, 0.25); color: #f87171; border: 1px solid #ef4444;">T3 Capitulation (100%)</span>';
-                    if (st === 'TP_RELIEF_HIT' || st === 'CLOSED') return '<span class="badge badge-success">Soulagement (PRU+3%)</span>';
+                    if (st === 'CLOSED_RELIEF' || st === 'TP_RELIEF_HIT') return '<span class="badge badge-success">Soulagement (PRU+3%)</span>';
+                    if (st === 'CLOSED' || st === 'CLOSED_T1_PROFIT') return '<span class="badge badge-success">CLÔTURÉ (TP)</span>';
+                    if (st === 'STOP_BE') return '<span class="badge badge-primary">Sortie Breakeven</span>';
                     if (st === 'STOPPED_MACRO' || st === 'STOPPED') return '<span class="badge badge-danger">Stop Macro</span>';
                     return `<span class="badge badge-neutral">${st}</span>`;
                 } else {
                     if (st === 'OPEN') return '<span class="badge badge-primary">OUVERT</span>';
                     if (st === 'TP1_HIT') return '<span class="badge badge-success">TP1 (Step Stop BE)</span>';
                     if (st === 'CLOSED') return '<span class="badge badge-success">CLÔTURÉ (TP)</span>';
+                    if (st === 'STOP_BE') return '<span class="badge badge-primary">Sortie Breakeven</span>';
                     if (st === 'STOPPED') return '<span class="badge badge-danger">STOP-LOSS (1 ATR)</span>';
                     return `<span class="badge badge-neutral">${st}</span>`;
                 }

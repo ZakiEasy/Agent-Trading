@@ -115,6 +115,11 @@ class TestSniperScaleEngine(unittest.TestCase):
         # TP lissage (PRU + 3%)
         self.assertAlmostEqual(plan["tp_lissage"], round(plan["pru_cible_estime"] * 1.03, 2), places=2)
 
+        # TP1 tactique (1.5% au-dessus de T1) et TP2 nominal
+        self.assertGreater(plan["tp1"], plan["p_t1"])
+        self.assertAlmostEqual(plan["tp1"], round(plan["p_t1"] * 1.015, 2), places=2)
+        self.assertGreater(plan["tp2"], plan["p_t1"])
+
 
 if __name__ == "__main__":
     unittest.main()

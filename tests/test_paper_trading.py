@@ -72,8 +72,8 @@ def test_execute_paper_trade_sniper_scale(mock_db_connection):
     result = execute_paper_trade(proposal)
     assert result["status"] == "success"
     assert result["strategy"] == "sniper_scale"
-    # 1 insert position, 1 update account
-    assert mock_db_connection.execute.call_count == 2
+    # 1 select active count, 1 insert position, 1 update account
+    assert mock_db_connection.execute.call_count == 3
 
 
 def test_execute_paper_trade_insufficient_funds_scale(mocker):
@@ -108,3 +108,37 @@ def test_execute_paper_trade_insufficient_funds_scale(mocker):
     result = execute_paper_trade(proposal)
     assert result["status"] == "error"
     assert "Fonds USD insuffisants" in result["message"]
+
+
+def test_execute_paper_trade_max_positions_limit_scale(mocker):
+    mocker.patch(
+        "src.paper_trading_engine.get_paper_account",
+        return_value={"id": 2, "balance_eur": 10000.0, "balance_usd": 10000.0},
+    )
+    mock_conn = mocker.MagicMock()
+    mock_cursor = mocker.MagicMock()
+    # 4 active positions already open
+    mock_cursor.fetchone.return_value = (4,)
+    mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
+    mocker.patch(
+        "src.paper_trading_engine.get_db_connection",
+        return_value=mocker.MagicMock(
+            __enter__=mocker.MagicMock(return_value=mock_conn)
+        ),
+    )
+
+    proposal = {
+        "symbol": "AAPL",
+        "entry_price": 150.0,
+        "currency": "USD",
+        "strategy": "sniper_scale",
+        "scale_plan": {
+            "p_t1": 150.0,
+            "b_t1": 500.0,
+        },
+    }
+
+    result = execute_paper_trade(proposal)
+    assert result["status"] == "error"
+    assert "Plafond de positions actives atteint" in result["message"]
+

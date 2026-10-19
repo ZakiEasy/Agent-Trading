@@ -156,6 +156,25 @@ def execute_paper_trade(proposal):
             plan = proposal.get("scale_plan") or proposal.get("plan") or {}
             tranches_info = proposal.get("tranches_info") or {}
 
+            # Plafond de positions simultanées pour Agent 2 (max 4 lignes)
+            try:
+                with get_db_connection() as conn:
+                    with conn.cursor() as cur:
+                        cur.execute("""
+                            SELECT count(*) FROM public.paper_trading_positions 
+                            WHERE strategy = 'sniper_scale' 
+                            AND status IN ('OPEN', 'OPEN_T1', 'T2_ACTIVE', 'T3_ACTIVE', 'TP1_HIT');
+                        """)
+                        res = cur.fetchone()
+                        active_scale_count = (res[0] if res and len(res) > 0 else 0) if isinstance(res, (list, tuple)) else (res.get("count", 0) if isinstance(res, dict) else 0)
+                        if active_scale_count >= 4:
+                            return {
+                                "status": "error",
+                                "message": f"Plafond de positions actives atteint pour Agent 2 ({active_scale_count}/4 positions ouvertes)",
+                            }
+            except Exception as e_cnt:
+                logger.warning(f"Erreur vérification limite positions Agent 2 : {e_cnt}")
+
             p_t1 = float(proposal.get("entry_price") or plan.get("p_t1", 0.0))
             if p_t1 <= 0:
                 return {"status": "error", "message": "Prix d'entrée Tranche 1 invalide"}
@@ -195,7 +214,10 @@ def execute_paper_trade(proposal):
                 new_balance_usd = balance_usd
 
             macro_sl = float(plan.get("macro_sl") or proposal.get("stop_loss_price") or (p_t3 * 0.75))
-            tp_nominal = float(plan.get("tp_nominal") or proposal.get("tp1_price") or (p_t1 * 1.03))
+            # TP1 tactique (1R / +1.5% identique/proche Agent 1)
+            tp1_tactical = float(plan.get("tp1") or plan.get("tp1_tactical") or proposal.get("tp1_price") or round(p_t1 * 1.015, 2))
+            # TP2 nominal (MM20 / VWAP)
+            tp2_nominal = float(plan.get("tp2") or plan.get("tp_nominal") or proposal.get("tp2_price") or round(p_t1 * 1.025, 2))
             pru_estime = float(plan.get("pru_cible_estime") or p_t1)
             tp_relief = float(plan.get("tp_lissage") or (pru_estime * 1.03))
 
@@ -205,7 +227,9 @@ def execute_paper_trade(proposal):
                 "current_pru": p_t1,
                 "pru_cible_estime": pru_estime,
                 "macro_sl": macro_sl,
-                "tp_nominal": tp_nominal,
+                "tp1": tp1_tactical,
+                "tp2": tp2_nominal,
+                "tp_nominal": tp2_nominal,
                 "tp_relief": tp_relief,
                 "atr_weekly": plan.get("atr_weekly", 0.0),
                 "atr_daily": plan.get("atr_daily", 0.0),
@@ -252,8 +276,8 @@ def execute_paper_trade(proposal):
                         cost_t1,
                         currency,
                         macro_sl,
-                        tp_nominal,
-                        tp_relief,
+                        tp1_tactical,
+                        tp2_nominal,
                         json.dumps(proposal.get("trade_plan", {})),
                         json.dumps(built_tranches_info),
                     ))
@@ -460,10 +484,13 @@ def update_paper_positions(current_prices):
                                 tranches = {}
 
                         macro_sl = float(pos.get("stop_loss_price") or tranches.get("macro_sl", 0.0))
-                        tp_nominal = float(pos.get("tp1_price") or tranches.get("tp_nominal", entry * 1.03))
-                        tp_relief = float(pos.get("tp2_price") or tranches.get("tp_relief", entry * 1.03))
+                        tp1 = float(pos.get("tp1_price") or tranches.get("tp1", entry * 1.015))
+                        tp2 = float(pos.get("tp2_price") or tranches.get("tp2", tranches.get("tp_nominal", entry * 1.025)))
+                        tp_relief = float(tranches.get("tp_relief", entry * 1.03))
 
-                        # A. VÉRIFICATION DU STOP-LOSS MACRO (Invalidation Ultime)
+                        # =====================================================
+                        # A. STOP-LOSS MACRO (Invalidation Ultime)
+                        # =====================================================
                         if macro_sl > 0 and current_price <= macro_sl:
                             new_status = "STOPPED_MACRO"
                             cash_to_return = qty * current_price
@@ -483,7 +510,6 @@ def update_paper_positions(current_prices):
 
                             logger.info(f"🛑 [Agent 2 Sniper & Scale] Macro SL touché pour {symbol} à {current_price} {currency} (Perte: {pnl_to_realize:.2f} {currency})")
 
-                            # Notification Telegram si disponible
                             try:
                                 from src.notification_engine import send_telegram_message
                                 send_telegram_message(
@@ -496,165 +522,249 @@ def update_paper_positions(current_prices):
                                 pass
                             continue
 
-                        # B. DÉCLENCHEMENT TRANCHE 2 (Renfort Structurel)
-                        t2 = tranches.get("t2", {})
-                        if status in ("OPEN", "OPEN_T1") and t2.get("status") == "PENDING":
-                            p_t2 = float(t2.get("price", 0.0))
-                            if p_t2 > 0 and current_price <= p_t2:
-                                q_t2 = float(t2.get("qty", 0.0))
-                                cost_t2 = float(t2.get("cost", q_t2 * current_price))
-                                cost_t2_eur = cost_t2 * rate_to_eur
+                        # =====================================================
+                        # B. SCÉNARIO DE LISSAGE ACTIF (T2 ou T3 engagées)
+                        # =====================================================
+                        if status in ("T2_ACTIVE", "T3_ACTIVE"):
+                            # Déclenchement Tranche 3 si T2 active et prix <= p_t3
+                            t3 = tranches.get("t3", {})
+                            if status == "T2_ACTIVE" and t3.get("status") == "PENDING":
+                                p_t3 = float(t3.get("price", 0.0))
+                                if p_t3 > 0 and current_price <= p_t3:
+                                    q_t3 = float(t3.get("qty", 0.0))
+                                    cost_t3 = float(t3.get("cost", q_t3 * current_price))
+                                    cost_t3_eur = cost_t3 * rate_to_eur
 
-                                # Vérifier le cash disponible pour T2
-                                has_cash = (float(acc["balance_usd"]) >= cost_t2) if currency == "USD" else (float(acc["balance_eur"]) >= cost_t2_eur)
-                                if has_cash:
-                                    if currency == "USD":
-                                        acc["balance_usd"] = float(acc["balance_usd"]) - cost_t2
+                                    has_cash = (float(acc["balance_usd"]) >= cost_t3) if currency == "USD" else (float(acc["balance_eur"]) >= cost_t3_eur)
+                                    if has_cash:
+                                        if currency == "USD":
+                                            acc["balance_usd"] = float(acc["balance_usd"]) - cost_t3
+                                        else:
+                                            acc["balance_eur"] = float(acc["balance_eur"]) - cost_t3_eur
+
+                                        new_qty = round(qty + q_t3, 4)
+                                        new_nominal = round(nominal + cost_t3, 2)
+                                        new_pru = round(new_nominal / new_qty, 2)
+                                        new_tp_relief = round(new_pru * 1.03, 2)
+
+                                        t3["status"] = "FILLED"
+                                        t3["filled_price"] = current_price
+                                        t3["filled_at"] = datetime.now(timezone.utc).isoformat()
+                                        tranches["t3"] = t3
+                                        tranches["active_tranches_count"] = 3
+                                        tranches["current_pru"] = new_pru
+                                        tranches["tp_relief"] = new_tp_relief
+
+                                        cur.execute("""
+                                            UPDATE public.paper_trading_positions
+                                            SET status = 'T3_ACTIVE', entry_price = %s, quantity = %s, nominal_invested = %s,
+                                                tp2_price = %s, tranches_info = %s
+                                            WHERE id = %s;
+                                        """, (new_pru, new_qty, new_nominal, new_tp_relief, json.dumps(tranches), pos["id"]))
+
+                                        logger.info(f"🔄 [Agent 2 Sniper & Scale] TRANCHE 3 (CAPITULATION) ACTIVÉE : {symbol} x{q_t3} @ {current_price} {currency}. Nouveau PRU : {new_pru} {currency}")
+                                        try:
+                                            from src.notification_engine import send_telegram_message
+                                            send_telegram_message(
+                                                f"🚨 <b>TRANCHE 3 CAPITULATION [Sniper & Scale] : {symbol}</b>\n"
+                                                f"• Achat Panique : {q_t3} actions @ {current_price:.2f} {currency}\n"
+                                                f"• PRU Final Forteresse : <b>{new_pru:.2f} {currency}</b>\n"
+                                                f"• Cible Sortie Soulagement : <b>{new_tp_relief:.2f} {currency}</b>"
+                                            )
+                                        except:
+                                            pass
+                                        continue
                                     else:
-                                        acc["balance_eur"] = float(acc["balance_eur"]) - cost_t2_eur
+                                        logger.warning(f"⚠️ [Agent 2 Sniper & Scale] Tranche 3 déclenchée pour {symbol} mais fonds insuffisants ({cost_t3:.2f} {currency} requis).")
 
-                                    new_qty = round(qty + q_t2, 4)
-                                    new_nominal = round(nominal + cost_t2, 2)
-                                    new_pru = round(new_nominal / new_qty, 2)
-                                    new_tp_relief = round(new_pru * 1.03, 2)
+                            # Sortie de soulagement (PRU + 3%)
+                            if tp_relief > 0 and current_price >= tp_relief:
+                                new_status = "CLOSED_RELIEF"
+                                cash_to_return = qty * current_price
+                                pnl_to_realize = (current_price * qty) - nominal
 
-                                    t2["status"] = "FILLED"
-                                    t2["filled_price"] = current_price
-                                    t2["filled_at"] = datetime.now(timezone.utc).isoformat()
-                                    tranches["t2"] = t2
-                                    tranches["active_tranches_count"] = 2
-                                    tranches["current_pru"] = new_pru
-                                    tranches["tp_relief"] = new_tp_relief
+                                cur.execute("""
+                                    UPDATE public.paper_trading_positions
+                                    SET status = %s, realized_pnl = %s, closed_at = NOW()
+                                    WHERE id = %s;
+                                """, (new_status, pnl_to_realize, pos["id"]))
 
-                                    cur.execute("""
-                                        UPDATE public.paper_trading_positions
-                                        SET status = 'T2_ACTIVE', entry_price = %s, quantity = %s, nominal_invested = %s,
-                                            tp2_price = %s, tranches_info = %s
-                                        WHERE id = %s;
-                                    """, (new_pru, new_qty, new_nominal, new_tp_relief, json.dumps(tranches), pos["id"]))
+                                if currency == "USD":
+                                    acc["balance_usd"] = float(acc["balance_usd"]) + cash_to_return
+                                else:
+                                    acc["balance_eur"] = float(acc["balance_eur"]) + (cash_to_return * rate_to_eur)
 
-                                    logger.info(f"🔄 [Agent 2 Sniper & Scale] TRANCHE 2 ACTIVÉE : {symbol} x{q_t2} @ {current_price} {currency}. Nouveau PRU : {new_pru} {currency} (TP Relief : {new_tp_relief})")
+                                logger.info(f"🏆 [Agent 2 Sniper & Scale] SORTIE DE SOULAGEMENT VALIDÉE : {symbol} @ {current_price} {currency} (Gain net: +{pnl_to_realize:.2f} {currency})")
 
-                                    try:
-                                        from src.notification_engine import send_telegram_message
-                                        send_telegram_message(
-                                            f"🦅 <b>TRANCHE 2 ACTIVÉE [Sniper & Scale] : {symbol}</b>\n"
-                                            f"• Achat Renfort : {q_t2} actions @ {current_price:.2f} {currency}\n"
-                                            f"• Nouveau PRU Moyen : <b>{new_pru:.2f} {currency}</b>\n"
-                                            f"• Objectif Soulagement (PRU + 3%) : <b>{new_tp_relief:.2f} {currency}</b>"
-                                        )
-                                    except:
-                                        pass
-                                    continue
+                                try:
+                                    from src.notification_engine import send_telegram_message
+                                    send_telegram_message(
+                                        f"🏆 <b>SORTIE SOULAGEMENT VALIDÉE (PRU + 3%) [Sniper & Scale] : {symbol}</b>\n"
+                                        f"• Sortie complète : {qty} actions @ {current_price:.2f} {currency}\n"
+                                        f"• PRU d'entrée moyen : {entry:.2f} {currency}\n"
+                                        f"• <b>Gain Net Réalisé : +{pnl_to_realize:.2f} {currency} (+3.0%)</b>"
+                                    )
+                                except:
+                                    pass
+                                continue
 
-                        # C. DÉCLENCHEMENT TRANCHE 3 (Capitulation Macro)
-                        t3 = tranches.get("t3", {})
-                        if status in ("T2_ACTIVE", "OPEN", "OPEN_T1") and t3.get("status") == "PENDING":
-                            p_t3 = float(t3.get("price", 0.0))
-                            if p_t3 > 0 and current_price <= p_t3:
-                                q_t3 = float(t3.get("qty", 0.0))
-                                cost_t3 = float(t3.get("cost", q_t3 * current_price))
-                                cost_t3_eur = cost_t3 * rate_to_eur
+                        # =====================================================
+                        # C. SCÉNARIO TRANCHE 1 SEULE (OPEN_T1 / TP1_HIT)
+                        # =====================================================
+                        # 1. Si TP1_HIT : gestion du solde (TP2 à MM20 ou Sortie Breakeven au PRU)
+                        if status == "TP1_HIT":
+                            if tp2 > 0 and current_price >= tp2:
+                                # Vente des 50% restants à TP2 (MM20 / VWAP)
+                                remaining_qty = qty
+                                cash_to_return = remaining_qty * current_price
+                                pnl_to_realize = (current_price - entry) * remaining_qty
+                                realized_total = float(float(pos["realized_pnl"] or 0) + float(pnl_to_realize))
 
-                                has_cash = (float(acc["balance_usd"]) >= cost_t3) if currency == "USD" else (float(acc["balance_eur"]) >= cost_t3_eur)
-                                if has_cash:
-                                    if currency == "USD":
-                                        acc["balance_usd"] = float(acc["balance_usd"]) - cost_t3
+                                cur.execute("""
+                                    UPDATE public.paper_trading_positions
+                                    SET status = 'CLOSED', realized_pnl = %s, closed_at = NOW()
+                                    WHERE id = %s;
+                                """, (realized_total, pos["id"]))
+
+                                if currency == "USD":
+                                    acc["balance_usd"] = float(acc["balance_usd"]) + cash_to_return
+                                else:
+                                    acc["balance_eur"] = float(acc["balance_eur"]) + (cash_to_return * rate_to_eur)
+
+                                logger.info(f"🎉 [Agent 2 Sniper & Scale] TP2 ATTEINT (CLÔTURE) : {symbol} @ {current_price} {currency} (Gain total: +{realized_total:.2f} {currency})")
+                                try:
+                                    from src.notification_engine import send_telegram_message
+                                    cur_s = "€" if currency == "EUR" else "$"
+                                    send_telegram_message(
+                                        f"🎉 <b>TAKE PROFIT 2 ATTEINT (CLÔTURE) [AGENT 2 : SNIPER & SCALE] : {symbol}</b>\n\n"
+                                        f"• <b>Cours de Sortie :</b> {current_price:.2f} {cur_s}\n"
+                                        f"• <b>Gain 50% solde :</b> +{pnl_to_realize:.2f} {cur_s}\n"
+                                        f"• 🏆 <b>GAIN NET TOTAL RÉALISÉ : +{realized_total:.2f} {cur_s}</b>\n"
+                                        f"• <i>Position entièrement soldée avec succès.</i>"
+                                    )
+                                except:
+                                    pass
+                                continue
+
+                            elif current_price <= entry:
+                                # Sortie Breakeven sur le solde des 50%
+                                remaining_qty = qty
+                                cash_to_return = remaining_qty * current_price
+                                pnl_to_realize = (current_price - entry) * remaining_qty
+                                realized_total = float(float(pos["realized_pnl"] or 0) + float(pnl_to_realize))
+
+                                cur.execute("""
+                                    UPDATE public.paper_trading_positions
+                                    SET status = 'STOP_BE', realized_pnl = %s, closed_at = NOW()
+                                    WHERE id = %s;
+                                """, (realized_total, pos["id"]))
+
+                                if currency == "USD":
+                                    acc["balance_usd"] = float(acc["balance_usd"]) + cash_to_return
+                                else:
+                                    acc["balance_eur"] = float(acc["balance_eur"]) + (cash_to_return * rate_to_eur)
+
+                                logger.info(f"🛡️ [Agent 2 Sniper & Scale] SORTIE BREAKEVEN : {symbol} @ {current_price} {currency}")
+                                try:
+                                    from src.notification_engine import send_telegram_message
+                                    cur_s = "€" if currency == "EUR" else "$"
+                                    send_telegram_message(
+                                        f"🛡️ <b>SORTIE BREAKEVEN [AGENT 2 : SNIPER & SCALE] : {symbol}</b>\n\n"
+                                        f"• <b>Cours de Sortie :</b> {current_price:.2f} {cur_s} (PRU)\n"
+                                        f"• 💰 <b>Gain Total Préservé : +{realized_total:.2f} {cur_s}</b>"
+                                    )
+                                except:
+                                    pass
+                                continue
+
+                        # 2. Si statut 'OPEN' ou 'OPEN_T1' :
+                        if status in ("OPEN", "OPEN_T1"):
+                            # a) Rebond vers TP1 (Identique à l'Agent 1 : prise de 50% + Stop BE)
+                            if tp1 > 0 and current_price >= tp1:
+                                sold_qty = round(qty / 2.0, 4)
+                                remaining_qty = round(qty - sold_qty, 4)
+                                cash_to_return = sold_qty * current_price
+                                pnl_to_realize = (current_price - entry) * sold_qty
+                                new_nominal = round(nominal / 2.0, 2)
+
+                                cur.execute("""
+                                    UPDATE public.paper_trading_positions
+                                    SET status = 'TP1_HIT', quantity = %s, nominal_invested = %s, stop_loss_price = %s, realized_pnl = %s
+                                    WHERE id = %s;
+                                """, (remaining_qty, new_nominal, entry, pnl_to_realize, pos["id"]))
+
+                                if currency == "USD":
+                                    acc["balance_usd"] = float(acc["balance_usd"]) + cash_to_return
+                                else:
+                                    acc["balance_eur"] = float(acc["balance_eur"]) + (cash_to_return * rate_to_eur)
+
+                                logger.info(f"🎯 [Agent 2 Sniper & Scale] TP1 TACTIQUE ATTEINT : {symbol} x{sold_qty} @ {current_price} {currency} (+{pnl_to_realize:.2f} {currency}). Stop remonté à BE.")
+                                try:
+                                    from src.notification_engine import send_telegram_message
+                                    cur_s = "€" if currency == "EUR" else "$"
+                                    send_telegram_message(
+                                        f"🎯 <b>TAKE PROFIT 1 TACTIQUE ATTEINT [AGENT 2 : SNIPER & SCALE] : {symbol}</b>\n\n"
+                                        f"• <b>Cours Actuel :</b> {current_price:.2f} {cur_s} (Seuil TP1: {tp1:.2f} {cur_s})\n"
+                                        f"• <b>Vente 50% exécutée :</b> +{pnl_to_realize:.2f} {cur_s}\n"
+                                        f"• 🛡️ <b>Sécurisation :</b> Stop-Loss ajusté au PRU (Breakeven @ {entry:.2f} {cur_s})\n"
+                                        f"• <i>Objectif TP2 (MM20: {tp2:.2f} {cur_s}) en cours sur les 50% restants.</i>"
+                                    )
+                                except:
+                                    pass
+                                continue
+
+                            # b) Repli vers Tranche 2 (Renfort Structurel)
+                            t2 = tranches.get("t2", {})
+                            if t2.get("status") == "PENDING":
+                                p_t2 = float(t2.get("price", 0.0))
+                                if p_t2 > 0 and current_price <= p_t2:
+                                    q_t2 = float(t2.get("qty", 0.0))
+                                    cost_t2 = float(t2.get("cost", q_t2 * current_price))
+                                    cost_t2_eur = cost_t2 * rate_to_eur
+
+                                    has_cash = (float(acc["balance_usd"]) >= cost_t2) if currency == "USD" else (float(acc["balance_eur"]) >= cost_t2_eur)
+                                    if has_cash:
+                                        if currency == "USD":
+                                            acc["balance_usd"] = float(acc["balance_usd"]) - cost_t2
+                                        else:
+                                            acc["balance_eur"] = float(acc["balance_eur"]) - cost_t2_eur
+
+                                        new_qty = round(qty + q_t2, 4)
+                                        new_nominal = round(nominal + cost_t2, 2)
+                                        new_pru = round(new_nominal / new_qty, 2)
+                                        new_tp_relief = round(new_pru * 1.03, 2)
+
+                                        t2["status"] = "FILLED"
+                                        t2["filled_price"] = current_price
+                                        t2["filled_at"] = datetime.now(timezone.utc).isoformat()
+                                        tranches["t2"] = t2
+                                        tranches["active_tranches_count"] = 2
+                                        tranches["current_pru"] = new_pru
+                                        tranches["tp_relief"] = new_tp_relief
+
+                                        cur.execute("""
+                                            UPDATE public.paper_trading_positions
+                                            SET status = 'T2_ACTIVE', entry_price = %s, quantity = %s, nominal_invested = %s,
+                                                tp2_price = %s, tranches_info = %s
+                                            WHERE id = %s;
+                                        """, (new_pru, new_qty, new_nominal, new_tp_relief, json.dumps(tranches), pos["id"]))
+
+                                        logger.info(f"🔄 [Agent 2 Sniper & Scale] TRANCHE 2 ACTIVÉE : {symbol} x{q_t2} @ {current_price} {currency}. Nouveau PRU : {new_pru} {currency} (TP Relief : {new_tp_relief})")
+
+                                        try:
+                                            from src.notification_engine import send_telegram_message
+                                            cur_s = "€" if currency == "EUR" else "$"
+                                            send_telegram_message(
+                                                f"🦅 <b>TRANCHE 2 ACTIVÉE [Sniper & Scale] : {symbol}</b>\n\n"
+                                                f"• Achat Renfort : {q_t2} actions @ {current_price:.2f} {cur_s}\n"
+                                                f"• Nouveau PRU Moyen : <b>{new_pru:.2f} {cur_s}</b>\n"
+                                                f"• Objectif Soulagement (PRU + 3%) : <b>{new_tp_relief:.2f} {cur_s}</b>"
+                                            )
+                                        except:
+                                            pass
+                                        continue
                                     else:
-                                        acc["balance_eur"] = float(acc["balance_eur"]) - cost_t3_eur
-
-                                    new_qty = round(qty + q_t3, 4)
-                                    new_nominal = round(nominal + cost_t3, 2)
-                                    new_pru = round(new_nominal / new_qty, 2)
-                                    new_tp_relief = round(new_pru * 1.03, 2)
-
-                                    t3["status"] = "FILLED"
-                                    t3["filled_price"] = current_price
-                                    t3["filled_at"] = datetime.now(timezone.utc).isoformat()
-                                    tranches["t3"] = t3
-                                    tranches["active_tranches_count"] = 3
-                                    tranches["current_pru"] = new_pru
-                                    tranches["tp_relief"] = new_tp_relief
-
-                                    cur.execute("""
-                                        UPDATE public.paper_trading_positions
-                                        SET status = 'T3_ACTIVE', entry_price = %s, quantity = %s, nominal_invested = %s,
-                                            tp2_price = %s, tranches_info = %s
-                                        WHERE id = %s;
-                                    """, (new_pru, new_qty, new_nominal, new_tp_relief, json.dumps(tranches), pos["id"]))
-
-                                    logger.info(f"🔄 [Agent 2 Sniper & Scale] TRANCHE 3 (CAPITULATION) ACTIVÉE : {symbol} x{q_t3} @ {current_price} {currency}. Nouveau PRU : {new_pru} {currency}")
-                                    try:
-                                        from src.notification_engine import send_telegram_message
-                                        send_telegram_message(
-                                            f"🚨 <b>TRANCHE 3 CAPITULATION [Sniper & Scale] : {symbol}</b>\n"
-                                            f"• Achat Panique : {q_t3} actions @ {current_price:.2f} {currency}\n"
-                                            f"• PRU Final Forteresse : <b>{new_pru:.2f} {currency}</b>\n"
-                                            f"• Cible Sortie Soulagement : <b>{new_tp_relief:.2f} {currency}</b>"
-                                        )
-                                    except:
-                                        pass
-                                    continue
-
-                        # D. SORTIE DE SOULAGEMENT (Relief Exit à PRU + 3%)
-                        if status in ("T2_ACTIVE", "T3_ACTIVE") and tp_relief > 0 and current_price >= tp_relief:
-                            new_status = "CLOSED_RELIEF"
-                            cash_to_return = qty * current_price
-                            pnl_to_realize = (current_price * qty) - nominal
-
-                            cur.execute("""
-                                UPDATE public.paper_trading_positions
-                                SET status = %s, realized_pnl = %s, closed_at = NOW()
-                                WHERE id = %s;
-                            """, (new_status, pnl_to_realize, pos["id"]))
-
-                            if currency == "USD":
-                                acc["balance_usd"] = float(acc["balance_usd"]) + cash_to_return
-                            else:
-                                acc["balance_eur"] = float(acc["balance_eur"]) + (cash_to_return * rate_to_eur)
-
-                            logger.info(f"🏆 [Agent 2 Sniper & Scale] SORTIE DE SOULAGEMENT VALIDÉE : {symbol} @ {current_price} {currency} (Gain net: +{pnl_to_realize:.2f} {currency})")
-
-                            try:
-                                from src.notification_engine import send_telegram_message
-                                send_telegram_message(
-                                    f"🏆 <b>SORTIE SOULAGEMENT VALIDÉE (PRU + 3%) [Sniper & Scale] : {symbol}</b>\n"
-                                    f"• Sortie complète : {qty} actions @ {current_price:.2f} {currency}\n"
-                                    f"• PRU d'entrée moyen : {entry:.2f} {currency}\n"
-                                    f"• <b>Gain Net Réalisé : +{pnl_to_realize:.2f} {currency} (+3.0%)</b>"
-                                )
-                            except:
-                                pass
-                            continue
-
-                        # E. SORTIE NOMINALE T1 SEULE (MM20 / VWAP)
-                        if status in ("OPEN", "OPEN_T1") and tp_nominal > 0 and current_price >= tp_nominal:
-                            new_status = "CLOSED_T1_PROFIT"
-                            cash_to_return = qty * current_price
-                            pnl_to_realize = (current_price * qty) - nominal
-
-                            cur.execute("""
-                                UPDATE public.paper_trading_positions
-                                SET status = %s, realized_pnl = %s, closed_at = NOW()
-                                WHERE id = %s;
-                            """, (new_status, pnl_to_realize, pos["id"]))
-
-                            if currency == "USD":
-                                acc["balance_usd"] = float(acc["balance_usd"]) + cash_to_return
-                            else:
-                                acc["balance_eur"] = float(acc["balance_eur"]) + (cash_to_return * rate_to_eur)
-
-                            logger.info(f"🎯 [Agent 2 Sniper & Scale] TP1 NOMINAL ATTEINT : {symbol} @ {current_price} {currency} (Gain: +{pnl_to_realize:.2f} {currency})")
-                            try:
-                                from src.notification_engine import send_telegram_message
-                                send_telegram_message(
-                                    f"🎯 <b>TAKE PROFIT NOMINAL T1 [Sniper & Scale] : {symbol}</b>\n"
-                                    f"• Sortie à la MM20 / VWAP : {current_price:.2f} {currency}\n"
-                                    f"• <b>Gain Net Réalisé : +{pnl_to_realize:.2f} {currency}</b>"
-                                )
-                            except:
-                                pass
-                            continue
+                                        logger.warning(f"⚠️ [Agent 2 Sniper & Scale] Tranche 2 déclenchée pour {symbol} mais fonds insuffisants ({cost_t2:.2f} {currency} requis).")
 
                     # -------------------------------------------------------------
                     # 2. GESTION AGENT 1 : "SNIPER STRICT SL" (Original)

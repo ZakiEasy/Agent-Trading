@@ -352,6 +352,8 @@ def run_scan():
                                 try:
                                     plan = analysis_scale.get("plan", {})
                                     p_t1 = plan.get("p_t1", analysis_scale.get("current_price", 0.0))
+                                    p_tp1 = plan.get("tp1") or plan.get("tp1_tactical") or round(p_t1 * 1.015, 2)
+                                    p_tp2 = plan.get("tp2") or plan.get("tp_nominal") or round(p_t1 * 1.025, 2)
                                     currency = analysis_scale.get("currency", "EUR")
 
                                     scale_proposal = {
@@ -360,6 +362,9 @@ def run_scan():
                                         "strategy": "sniper_scale",
                                         "currency": currency,
                                         "entry_price": p_t1,
+                                        "stop_loss_price": plan.get("macro_sl"),
+                                        "tp1_price": p_tp1,
+                                        "tp2_price": p_tp2,
                                         "scale_plan": plan,
                                         "grade": analysis_scale.get("grade_info", {}).get("grade", "BBB"),
                                         "trade_plan": {
@@ -370,7 +375,9 @@ def run_scan():
                                             "p_t3": plan.get("p_t3"),
                                             "pru_estime": plan.get("pru_cible_estime"),
                                             "macro_sl": plan.get("macro_sl"),
-                                            "tp_nominal": plan.get("tp_nominal"),
+                                            "tp1": p_tp1,
+                                            "tp2": p_tp2,
+                                            "tp_nominal": p_tp2,
                                             "tp_relief": plan.get("tp_lissage"),
                                             "currency_symbol": "€" if currency == "EUR" else "$",
                                         },
@@ -379,26 +386,31 @@ def run_scan():
                                     scale_res = execute_paper_trade(scale_proposal)
                                     if scale_res.get("status") == "success":
                                         active_pairs.add((sym, "sniper_scale"))
-                                        logging.info(f"🦅 [Agent 2 Sniper & Scale] Trade ouvert avec succès pour {sym} (T1 @ {p_t1})")
+                                        logging.info(f"🦅 [Agent 2 Sniper & Scale] Trade ouvert avec succès pour {sym} (T1 @ {p_t1:.2f}, TP1 @ {p_tp1:.2f})")
 
                                         # Notification Telegram Agent 2
                                         try:
                                             from src.notification_engine import send_telegram_message
                                             cur_s = "€" if currency == "EUR" else "$"
+                                            dist_tp1_pct = ((p_tp1 - p_t1) / p_t1) * 100 if p_t1 > 0 else 1.5
                                             msg = (
                                                 f"🦅 <b>NOUVEAU SIGNAL [AGENT 2 : SNIPER & SCALE] : {sym}</b>\n\n"
                                                 f"• <b>Verdict :</b> DÉPLOIEMENT T1 (Confluence {analysis_scale.get('confluence_score')}/10)\n"
                                                 f"• <b>Grade Forteresse :</b> {analysis_scale.get('grade_info', {}).get('grade')}\n"
                                                 f"• <b>Tranche 1 (Sniper 25%) :</b> {p_t1:.2f} {cur_s}\n"
+                                                f"• 🎯 <b>TP1 Tactique (50% & BE) :</b> {p_tp1:.2f} {cur_s} (+{dist_tp1_pct:.1f}%)\n"
+                                                f"• 🎯 <b>TP2 Cible Finale (50%) :</b> {p_tp2:.2f} {cur_s} (MM20 / VWAP)\n"
                                                 f"• <b>Tranche 2 (Structure 35%) :</b> {plan.get('p_t2'):.2f} {cur_s}\n"
                                                 f"• <b>Tranche 3 (Capitulation 40%) :</b> {plan.get('p_t3'):.2f} {cur_s}\n"
                                                 f"• <b>Stop-Loss Macro :</b> {plan.get('macro_sl'):.2f} {cur_s} ({plan.get('atr_multiplier')} ATR Hebdo)\n"
-                                                f"• <b>Sortie Soulagement :</b> {plan.get('tp_lissage'):.2f} {cur_s} (PRU + 3%)\n\n"
-                                                f"🛡️ <i>Lissage actif : aucune coupure sur fausse cassure 1 ATR.</i>"
+                                                f"• <b>Sortie Soulagement :</b> {plan.get('tp_lissage'):.2f} {cur_s} (PRU + 3% si lissage)\n\n"
+                                                f"🛡️ <i>Prise de profit tactique TP1 + lissage de cycle si repli.</i>"
                                             )
                                             send_telegram_message(msg)
                                         except Exception as e_tg2:
                                             logging.error(f"Erreur Telegram Agent 2 : {e_tg2}")
+                                    else:
+                                        logging.info(f"ℹ️ [Agent 2 Sniper & Scale] Ordre non exécuté pour {sym}: {scale_res.get('message')}")
                                 except Exception as ex_scale:
                                     logging.error(f"Erreur exécution Paper Trading Agent 2 pour {sym}: {ex_scale}")
 

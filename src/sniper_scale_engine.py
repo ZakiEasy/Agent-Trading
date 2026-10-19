@@ -244,7 +244,12 @@ def compute_sniper_scale_plan(
         macro_sl = round(p_t3 * 0.75, 2)
 
     # 6. Take Profit Dynamique
-    # Scénario nominal (T1 seule) : Cible MM20 Daily / VWAP (rebond court terme)
+    # Scénario nominal (T1 seule) :
+    # - TP1 Tactique (50% de la position) : Cible court terme 1R / +1.50% (identique à l'Agent 1)
+    tp1_tactical = round(p_t1 * 1.015, 2)
+    dist_tp1_pct = 1.5
+
+    # - TP2 Final (50% du solde) : Cible MM20 Daily / VWAP (ou minimum +2.5%)
     tp_nominal = round(max(p_t1 * 1.025, mm20_daily), 2)
     dist_tp_nominal_pct = round(((tp_nominal - p_t1) / p_t1) * 100, 2)
 
@@ -291,6 +296,10 @@ def compute_sniper_scale_plan(
         "atr_multiplier": atr_mult,
         "atr_weekly": round(atr_weekly, 2),
         "atr_daily": round(atr_daily, 2),
+        "tp1": tp1_tactical,
+        "tp1_tactical": tp1_tactical,
+        "dist_tp1_pct": dist_tp1_pct,
+        "tp2": tp_nominal,
         "tp_nominal": tp_nominal,
         "dist_tp_nominal_pct": dist_tp_nominal_pct,
         "tp_lissage": tp_lissage,
@@ -478,8 +487,11 @@ def generate_sniper_scale_analysis(symbol, capital_total=None, force_refresh=Fal
 *   **Invalidation Fondamentale :** Coupure immédiate si la dette totale dépasse 33% de la capitalisation ou publication de 2 trimestres de FCF négatif.
 
 ### 6. Stratégie de Sortie (Take Profit)
-*   **Scénario Nominal (T1 seule) :** TP à **{plan['tp_nominal']:.2f} {sym_currency}** (+{plan['dist_tp_nominal_pct']}%, ciblant la MM20 Daily / VWAP) avec Step Stop à Break-Even après TP1.
-*   **Scénario de Lissage (T2/T3 activées) :** Sortie "Break-Even + Alpha" ciblée à **{plan['tp_lissage']:.2f} {sym_currency}** (+{plan['dist_tp_lissage_pct']}% au-dessus du PRU moyen réel).
+*   **Scénario Nominal (T1 seule) :**
+    *   **TP1 Tactique (50% de la position) :** **{plan['tp1']:.2f} {sym_currency}** (+{plan['dist_tp1_pct']}%, prise de bénéfice rapide 1R identique Agent 1).
+    *   **Sécurisation :** Remontée immédiate du Stop-Loss à Break-Even ({plan['p_t1']:.2f} {sym_currency}) dès TP1 atteint.
+    *   **TP2 Cible Finale (50% du solde) :** **{plan['tp2']:.2f} {sym_currency}** (+{plan['dist_tp_nominal_pct']}%, rebond vers la MM20 Daily / VWAP).
+*   **Scénario de Lissage (T2/T3 activées) :** Sortie de soulagement globale ciblée à **{plan['tp_lissage']:.2f} {sym_currency}** (+{plan['dist_tp_lissage_pct']}% au-dessus du PRU moyen réel).
 
 ### 7. Dimensionnement & Risque Global
 *   **Capital Alloué (100% des tranches) :** **{plan['total_line_budget']:.2f} {sym_currency}** ({round(plan['total_line_budget']/cap*100, 1)}% du portefeuille global de {cap:,.2f} {sym_currency})
