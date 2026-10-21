@@ -27,6 +27,10 @@ from src.macro_regime import get_macro_barometer
 
 logger = logging.getLogger("agent_trading.sniper_scale")
 PARIS_TZ = pytz.timezone("Europe/Paris")
+DEFAULT_ENVELOPE_CAPITAL = {
+    "EUR": 6000.0,
+    "USD": 10000.0,
+}
 
 
 def calculate_rsi(series, period=14):
@@ -329,7 +333,6 @@ def generate_sniper_scale_analysis(symbol, capital_total=None, force_refresh=Fal
     """
     sym = str(symbol or "").strip().upper()
     lookup_sym = resolve_ticker_symbol(sym)
-    cap = float(capital_total or CAPITAL_REFERENCE_DEFAULT)
 
     info = get_ticker_info(lookup_sym, force_refresh=force_refresh) or {}
     df_daily = get_ticker_data(lookup_sym, period="2y", interval="1d", force_refresh=force_refresh)
@@ -358,8 +361,20 @@ def generate_sniper_scale_analysis(symbol, capital_total=None, force_refresh=Fal
     grade_info = evaluate_fundamental_grade(sharia_data, fund_qual, info)
 
     curr_price = float(df_daily["Close"].iloc[-1])
-    currency = fund_qual.get("currency", info.get("currency", "EUR" if sym.endswith(".PA") else "USD"))
+    currency = fund_qual.get(
+        "currency",
+        info.get(
+            "currency",
+            "EUR" if (sym.endswith(".PA") or sym.endswith(".AS") or sym.endswith(".DE") or sym.endswith(".MC") or sym.endswith(".MI")) else "USD"
+        )
+    )
     sym_currency = "€" if currency == "EUR" else ("$" if currency == "USD" else currency)
+
+    # Dimensionnement sur l'enveloppe réelle de la devise concernée
+    if capital_total is not None and capital_total != CAPITAL_REFERENCE_DEFAULT:
+        cap = float(capital_total)
+    else:
+        cap = float(DEFAULT_ENVELOPE_CAPITAL.get(currency, 10000.0))
 
     # 2. Macro, Saisonnalité & VIX
     macro = get_macro_barometer()

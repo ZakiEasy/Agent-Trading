@@ -79,7 +79,7 @@ def analyze_symbol_for_both_agents(sym):
         logging.error(f"Erreur analyse Sniper Strict pour {sym} : {e}")
 
     try:
-        scale_res = generate_sniper_scale_analysis(sym, CAPITAL_REFERENCE_DEFAULT)
+        scale_res = generate_sniper_scale_analysis(sym)
     except Exception as e:
         logging.error(f"Erreur analyse Sniper & Scale pour {sym} : {e}")
 

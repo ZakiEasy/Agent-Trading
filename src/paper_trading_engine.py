@@ -154,63 +154,117 @@ def execute_paper_trade(proposal):
         # =========================================================================
         if strategy == "sniper_scale":
             plan = proposal.get("scale_plan") or proposal.get("plan") or {}
-            tranches_info = proposal.get("tranches_info") or {}
+            currency = str(proposal.get("currency") or "EUR").upper()
+            rate_to_eur = EXCHANGE_RATES_TO_EUR.get(currency, 1.0)
 
-            # Plafond de positions simultanées pour Agent 2 (max 4 lignes)
+            # Enveloppe spécifique à la devise (indépendance stricte EUR vs USD)
+            initial_cap = float(
+                account.get(f"initial_{currency.lower()}")
+                or (6000.0 if currency == "EUR" else 10000.0)
+            )
+            current_cash = float(account.get(f"balance_{currency.lower()}", 0.0))
+
+            # Budget maximal de la ligne : 20% du capital de l'enveloppe
+            total_line_budget = round(initial_cap * 0.20, 2)
+            w1, w2, w3 = 0.25, 0.35, 0.40
+            b_t1 = round(total_line_budget * w1, 2)
+            b_t2 = round(total_line_budget * w2, 2)
+            b_t3 = round(total_line_budget * w3, 2)
+
+            # Vérification des engagements et réserves pour CETTE devise
             try:
                 with get_db_connection() as conn:
-                    with conn.cursor() as cur:
+                    with conn.cursor(cursor_factory=RealDictCursor) as cur:
                         cur.execute("""
-                            SELECT count(*) FROM public.paper_trading_positions 
+                            SELECT id, symbol, status, quantity, entry_price, nominal_invested, tranches_info
+                            FROM public.paper_trading_positions 
                             WHERE strategy = 'sniper_scale' 
-                            AND status IN ('OPEN', 'OPEN_T1', 'T2_ACTIVE', 'T3_ACTIVE', 'TP1_HIT');
-                        """)
-                        res = cur.fetchone()
-                        active_scale_count = (res[0] if res and len(res) > 0 else 0) if isinstance(res, (list, tuple)) else (res.get("count", 0) if isinstance(res, dict) else 0)
-                        if active_scale_count >= 4:
-                            return {
-                                "status": "error",
-                                "message": f"Plafond de positions actives atteint pour Agent 2 ({active_scale_count}/4 positions ouvertes)",
-                            }
+                              AND currency = %s
+                              AND status IN ('OPEN', 'OPEN_T1', 'T2_ACTIVE', 'T3_ACTIVE', 'TP1_HIT');
+                        """, (currency,))
+                        active_positions = cur.fetchall() or []
             except Exception as e_cnt:
-                logger.warning(f"Erreur vérification limite positions Agent 2 : {e_cnt}")
+                logger.warning(f"Erreur vérification positions Agent 2 ({currency}) : {e_cnt}")
+                active_positions = []
+
+            total_committed_and_reserved = 0.0
+            total_pending_cash_needed = 0.0
+
+            for pos in active_positions:
+                pos_status = pos.get("status")
+                pos_invested = float(pos.get("nominal_invested") or 0.0)
+                t_info = pos.get("tranches_info") or {}
+                if isinstance(t_info, str):
+                    try:
+                        t_info = json.loads(t_info)
+                    except:
+                        t_info = {}
+
+                t2_data = t_info.get("t2", {})
+                t3_data = t_info.get("t3", {})
+                t2_cost = float(t2_data.get("cost", 0.0)) if t2_data.get("status") == "PENDING" else 0.0
+                t3_cost = float(t3_data.get("cost", 0.0)) if t3_data.get("status") == "PENDING" else 0.0
+
+                if pos_status in ("OPEN", "OPEN_T1", "T2_ACTIVE", "T3_ACTIVE"):
+                    total_committed_and_reserved += (pos_invested + t2_cost + t3_cost)
+                    total_pending_cash_needed += (t2_cost + t3_cost)
+                elif pos_status == "TP1_HIT":
+                    total_committed_and_reserved += pos_invested
+
+            # Plafond d'engagement maximal de 80% de l'enveloppe (pour conserver 20% de cash réserve)
+            max_allowed_envelope_budget = round(initial_cap * 0.80, 2)
+            if (total_committed_and_reserved + total_line_budget) > max_allowed_envelope_budget:
+                return {
+                    "status": "error",
+                    "message": (
+                        f"Plafond d'engagement {currency} atteint : {total_committed_and_reserved:.2f} {currency} "
+                        f"déjà engagés/réservés sur un max autorisé de {max_allowed_envelope_budget:.2f} {currency} "
+                        f"(Garantie de couverture T2/T3 préservée)"
+                    ),
+                }
 
             p_t1 = float(proposal.get("entry_price") or plan.get("p_t1", 0.0))
             if p_t1 <= 0:
                 return {"status": "error", "message": "Prix d'entrée Tranche 1 invalide"}
 
-            # Extraction ou calcul des tranches
-            b_t1 = float(plan.get("b_t1", 0.0))
-            p_t2 = float(plan.get("p_t2", p_t1 * 0.95))
-            b_t2 = float(plan.get("b_t2", b_t1 * 1.4))
-            p_t3 = float(plan.get("p_t3", p_t2 * 0.93))
-            b_t3 = float(plan.get("b_t3", b_t1 * 1.6))
-
-            # Budget total si absent
-            if b_t1 <= 0:
-                avail_cap = balance_usd if currency == "USD" else balance_eur
-                total_line_budget = avail_cap * 0.20
-                b_t1 = total_line_budget * 0.25
-                b_t2 = total_line_budget * 0.35
-                b_t3 = total_line_budget * 0.40
+            # Prix d'exécution des tranches futures
+            p_t2 = float(plan.get("p_t2") or round(p_t1 * 0.95, 2))
+            p_t3 = float(plan.get("p_t3") or round(p_t2 * 0.93, 2))
 
             qty_t1 = round(b_t1 / p_t1, 4)
             cost_t1 = round(qty_t1 * p_t1, 2)
-            cost_t1_eur = cost_t1 * rate_to_eur
 
             qty_t2 = round(b_t2 / p_t2, 4) if p_t2 > 0 else 0
+            cost_t2 = round(qty_t2 * p_t2, 2)
+
             qty_t3 = round(b_t3 / p_t3, 4) if p_t3 > 0 else 0
+            cost_t3 = round(qty_t3 * p_t3, 2)
 
             # Vérification des liquidités pour la Tranche 1
+            if current_cash < cost_t1:
+                return {
+                    "status": "error",
+                    "message": f"Fonds {currency} insuffisants pour Tranche 1 ({current_cash:.2f} < {cost_t1:.2f})",
+                }
+
+            # Garantie que la trésorerie restante couvre 100% des tranches T2 et T3 prévues
+            future_cash_needed = round(total_pending_cash_needed + b_t2 + b_t3, 2)
+            remaining_cash_after_t1 = round(current_cash - cost_t1, 2)
+            if remaining_cash_after_t1 < future_cash_needed:
+                return {
+                    "status": "error",
+                    "message": (
+                        f"Liquidités {currency} insuffisantes pour garantir toutes les étapes de lissage "
+                        f"({remaining_cash_after_t1:.2f} < {future_cash_needed:.2f} {currency} requis)"
+                    ),
+                }
+
+            # Débit du compte
             if currency == "USD":
-                if balance_usd < cost_t1:
-                    return {"status": "error", "message": f"Fonds USD insuffisants pour Tranche 1 ({balance_usd:.2f} < {cost_t1:.2f})"}
-                new_balance_usd = balance_usd - cost_t1
+                new_balance_usd = current_cash - cost_t1
                 new_balance_eur = balance_eur
             else:
-                if balance_eur < cost_t1_eur:
-                    return {"status": "error", "message": f"Fonds EUR insuffisants pour Tranche 1 ({balance_eur:.2f} < {cost_t1_eur:.2f})"}
-                new_balance_eur = balance_eur - cost_t1_eur
+                new_balance_eur = current_cash - cost_t1
                 new_balance_usd = balance_usd
 
             macro_sl = float(plan.get("macro_sl") or proposal.get("stop_loss_price") or (p_t3 * 0.75))
@@ -218,7 +272,7 @@ def execute_paper_trade(proposal):
             tp1_tactical = float(plan.get("tp1") or plan.get("tp1_tactical") or proposal.get("tp1_price") or round(p_t1 * 1.015, 2))
             # TP2 nominal (MM20 / VWAP)
             tp2_nominal = float(plan.get("tp2") or plan.get("tp_nominal") or proposal.get("tp2_price") or round(p_t1 * 1.025, 2))
-            pru_estime = float(plan.get("pru_cible_estime") or p_t1)
+            pru_estime = float(plan.get("pru_cible_estime") or round((0.25 * p_t1) + (0.35 * p_t2) + (0.40 * p_t3), 2))
             tp_relief = float(plan.get("tp_lissage") or (pru_estime * 1.03))
 
             built_tranches_info = {
@@ -244,14 +298,14 @@ def execute_paper_trade(proposal):
                 "t2": {
                     "price": p_t2,
                     "qty": qty_t2,
-                    "cost": round(qty_t2 * p_t2, 2),
+                    "cost": cost_t2,
                     "status": "PENDING",
                     "catalyst": f"MM200 Daily ({plan.get('mm200_daily', 0)}) / Fib 50%",
                 },
                 "t3": {
                     "price": p_t3,
                     "qty": qty_t3,
-                    "cost": round(qty_t3 * p_t3, 2),
+                    "cost": cost_t3,
                     "status": "PENDING",
                     "catalyst": f"MM200 Hebdo ({plan.get('mm200_weekly', 0)}) / Fib 61.8%",
                 },

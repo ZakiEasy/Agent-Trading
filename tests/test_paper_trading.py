@@ -113,12 +113,24 @@ def test_execute_paper_trade_insufficient_funds_scale(mocker):
 def test_execute_paper_trade_max_positions_limit_scale(mocker):
     mocker.patch(
         "src.paper_trading_engine.get_paper_account",
-        return_value={"id": 2, "balance_eur": 10000.0, "balance_usd": 10000.0},
+        return_value={"id": 2, "balance_eur": 10000.0, "balance_usd": 10000.0, "initial_usd": 10000.0, "initial_eur": 6000.0},
     )
     mock_conn = mocker.MagicMock()
     mock_cursor = mocker.MagicMock()
-    # 4 active positions already open
-    mock_cursor.fetchone.return_value = (4,)
+    # 4 active positions with total committed/reserved of 8000 USD (hitting 80% ceiling)
+    mock_cursor.fetchall.return_value = [
+        {
+            "id": i,
+            "symbol": f"SYM{i}",
+            "status": "OPEN_T1",
+            "nominal_invested": 500.0,
+            "tranches_info": {
+                "t2": {"cost": 700.0, "status": "PENDING"},
+                "t3": {"cost": 800.0, "status": "PENDING"},
+            },
+        }
+        for i in range(4)
+    ]
     mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
     mocker.patch(
         "src.paper_trading_engine.get_db_connection",
@@ -140,5 +152,38 @@ def test_execute_paper_trade_max_positions_limit_scale(mocker):
 
     result = execute_paper_trade(proposal)
     assert result["status"] == "error"
-    assert "Plafond de positions actives atteint" in result["message"]
+    assert "Plafond d'engagement USD atteint" in result["message"]
+
+
+def test_execute_paper_trade_eur_does_not_block_usd(mocker):
+    mocker.patch(
+        "src.paper_trading_engine.get_paper_account",
+        return_value={"id": 2, "balance_eur": 1200.0, "balance_usd": 10000.0, "initial_usd": 10000.0, "initial_eur": 6000.0},
+    )
+    mock_conn = mocker.MagicMock()
+    mock_cursor = mocker.MagicMock()
+    # When querying for USD positions, returns empty list
+    mock_cursor.fetchall.return_value = []
+    mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
+    mocker.patch(
+        "src.paper_trading_engine.get_db_connection",
+        return_value=mocker.MagicMock(
+            __enter__=mocker.MagicMock(return_value=mock_conn)
+        ),
+    )
+
+    proposal = {
+        "symbol": "NVDA",
+        "entry_price": 120.0,
+        "currency": "USD",
+        "strategy": "sniper_scale",
+        "scale_plan": {
+            "p_t1": 120.0,
+            "b_t1": 500.0,
+        },
+    }
+
+    result = execute_paper_trade(proposal)
+    assert result["status"] == "success"
+    assert result["strategy"] == "sniper_scale"
 
