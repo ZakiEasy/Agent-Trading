@@ -177,18 +177,13 @@ def sync_trading212_history_endpoint():
                 }
             )
 
-        existing_journal = get_db_trade_journal() or []
-        seen_ids = {str(t.get("id")) for t in existing_journal if t.get("id")}
-        new_trades = [t for t in trades if str(t.get("id")) not in seen_ids]
-
-        if new_trades:
-            batch_save_trade_journal(new_trades)
+        batch_save_trade_journal(trades)
 
         return safe_jsonify(
             {
                 "success": True,
-                "message": f"Synchronisation Trading 212 réussie : {len(new_trades)} nouveau(x) trade(s) archivé(s) dans le Journal !",
-                "imported": len(new_trades),
+                "message": f"Synchronisation Trading 212 réussie : {len(trades)} trade(s) synchronisé(s) et mis à jour dans le Journal !",
+                "imported": len(trades),
                 "total_found": len(trades),
             }
         )

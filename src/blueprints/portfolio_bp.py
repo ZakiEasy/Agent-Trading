@@ -375,21 +375,29 @@ def import_all_history_files():
     """
     import os
 
-    base_dir = os.path.dirname(os.path.abspath(__file__))
-    hist_dir = os.path.join(base_dir, "historique")
+    candidates = [
+        "/app/historique",
+        os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "historique")),
+        os.path.abspath(os.path.join(os.getcwd(), "historique")),
+        "/var/www/agent_trading/app/historique",
+    ]
+    hist_dir = next((d for d in candidates if os.path.exists(d) and os.path.isdir(d)), None)
+    if not hist_dir:
+        hist_dir = os.path.join(os.getcwd(), "historique")
 
     files_to_scan = []
-    for root, _, files in os.walk(hist_dir):
-        parts = [p.lower() for p in root.split(os.sep)]
-        if "old" in parts:
-            continue
-        for f in files:
-            if (
-                f.lower().endswith(".xlsx")
-                and not f.startswith("~$")
-                and not f.startswith(".")
-            ):
-                files_to_scan.append(os.path.join(root, f))
+    if os.path.exists(hist_dir):
+        for root, _, files in os.walk(hist_dir):
+            parts = [p.lower() for p in root.split(os.sep)]
+            if "old" in parts:
+                continue
+            for f in sorted(files):
+                if (
+                    f.lower().endswith(".xlsx")
+                    and not f.startswith("~$")
+                    and not f.startswith(".")
+                ):
+                    files_to_scan.append(os.path.join(root, f))
 
     all_closed = []
     all_open = []
@@ -434,7 +442,15 @@ def import_all_history_files():
         all_cash = snap.get("cash_operations", [])
         agg_open = all_open
     else:
-        # 1. Enregistrer dans le Journal
+        # 1. Enregistrer dans le Journal (remplace proprement les anciens enregistrements XTB)
+        try:
+            with get_db_connection() as conn:
+                with conn.cursor() as cur:
+                    cur.execute("DELETE FROM public.trade_journal WHERE broker = 'XTB';")
+                conn.commit()
+        except Exception as e:
+            logger.warning(f"Nettoyage anciens trades XTB: {e}")
+
         batch_save_trade_journal(all_closed)
 
         # 2. Enregistrer les positions ouvertes agrégées

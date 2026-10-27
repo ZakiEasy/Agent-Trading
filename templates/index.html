@@ -2692,7 +2692,7 @@
                                 <td style="padding: 1.1rem 1.25rem; vertical-align: middle;">
                                     <div style="display: flex; flex-direction: column; gap: 0.25rem;">
                                         <div style="font-size: 1.25rem; font-weight: 800; font-family: 'Outfit', sans-serif; color: var(--success);" id="journal-total-pnl">+4 327,89 €</div>
-                                        <div style="font-size: 1.25rem; font-weight: 800; font-family: 'Outfit', sans-serif; color: var(--success);" id="journal-total-pnl-usd">+476.29 $ <span style="font-size: 0.75rem; font-weight: 500; color: var(--text-muted);">(CTO US)</span></div>
+                                        <div style="font-size: 1.25rem; font-weight: 800; font-family: 'Outfit', sans-serif; color: var(--success);" id="journal-total-pnl-usd">+476.29 $ <span style="font-size: 0.75rem; font-weight: 500; color: var(--text-muted);">(CTO US & Trading 212)</span></div>
                                     </div>
                                 </td>
                                 <td style="padding: 1.1rem 1.25rem; vertical-align: middle;">
@@ -2891,9 +2891,9 @@
                                 <option value="all">🌐 Tout l'historique</option>
                                 <option value="today">📅 Journée (Aujourd'hui)</option>
                                 <option value="week">📆 Semaine en cours</option>
-                                <option value="month">🗓️ Mois en cours (Août 2026)</option>
+                                <option value="month">🗓️ Mois en cours (Octobre 2026)</option>
                                 <option value="year">📊 Année en cours (2026)</option>
-                                <option value="last_month">⏪ Mois Précédent (Juillet 2026)</option>
+                                <option value="last_month">⏪ Mois Précédent (Septembre 2026)</option>
                                 <option value="year_2025">📅 Année 2025</option>
                             </select>
                         </div>
@@ -6633,7 +6633,7 @@
                 'PEA': { pnl: 0, trades: 0, wins: 0, losses: 0 },
                 'CTO Euro': { pnl: 0, trades: 0, wins: 0, losses: 0 },
                 'CTO Dollar': { pnl: 0, trades: 0, wins: 0, losses: 0 },
-                'Trading 212': { pnl: 0, trades: 0, wins: 0, losses: 0 }
+                'Trading 212': { pnl: 0, pnl_eur: 0, pnl_usd: 0, trades: 0, wins: 0, losses: 0 }
             };
 
             periodTrades.forEach(t => {
@@ -6659,7 +6659,17 @@
                 else if (t.account && (t.account.includes('Dollar') || t.account.includes('USD') || t.account.includes('US'))) accKey = 'CTO Dollar';
                 if ((t.account && (t.account.includes('212') || t.account.includes('T212'))) || (t.broker && t.broker.includes('212'))) accKey = 'Trading 212';
 
-                if (byAcc[accKey]) {
+                if (accKey === 'Trading 212') {
+                    byAcc['Trading 212'].trades++;
+                    byAcc['Trading 212'].pnl += pnl;
+                    if (isUsd) {
+                        byAcc['Trading 212'].pnl_usd += pnl;
+                    } else {
+                        byAcc['Trading 212'].pnl_eur += pnl;
+                    }
+                    if (pnl >= 0) byAcc['Trading 212'].wins++;
+                    else byAcc['Trading 212'].losses++;
+                } else if (byAcc[accKey]) {
                     byAcc[accKey].trades++;
                     byAcc[accKey].pnl += pnl;
                     if (pnl >= 0) byAcc[accKey].wins++;
@@ -6682,7 +6692,7 @@
 
             const pnlUsdElem = document.getElementById('journal-total-pnl-usd');
             if (pnlUsdElem) {
-                pnlUsdElem.innerHTML = `${pnlUsd >= 0 ? '+' : ''}${pnlUsd.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})} $ <span style="font-size: 0.75rem; font-weight: 500; color: var(--text-muted);">(CTO US)</span>`;
+                pnlUsdElem.innerHTML = `${pnlUsd >= 0 ? '+' : ''}${pnlUsd.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})} $ <span style="font-size: 0.75rem; font-weight: 500; color: var(--text-muted);">(CTO US & Trading 212)</span>`;
                 pnlUsdElem.style.color = pnlUsd >= 0 ? 'var(--success)' : 'var(--danger)';
             }
 
@@ -6703,11 +6713,27 @@
                 avgLossElem.innerHTML = `-${avgLoss} € <span style="font-size: 0.75rem; font-weight: 500; color: var(--text-muted);">(Ratio ${gainLossRatio})</span>`;
             }
 
-            // Account Breakdown Cards Update (Basées sur la période choisie)
-            ['PEA', 'CTO Euro', 'CTO Dollar', 'Trading 212'].forEach(acc => {
+            // Trading 212 Card Update (Gère à la fois les gains EUR et USD)
+            const d212 = byAcc['Trading 212'];
+            const rate212 = d212.trades > 0 ? ((d212.wins / d212.trades) * 100).toFixed(1) : '0.0';
+            const rateElem212 = document.getElementById('journal-t212-rate');
+            if (rateElem212) rateElem212.textContent = `${rate212}% Win Rate`;
+
+            const pnlElem212 = document.getElementById('journal-t212-pnl');
+            if (pnlElem212) {
+                const eurStr = `${d212.pnl_eur >= 0 ? '+' : ''}${d212.pnl_eur.toFixed(2)} €`;
+                const usdStr = `${d212.pnl_usd >= 0 ? '+' : ''}${d212.pnl_usd.toFixed(2)} $`;
+                pnlElem212.innerHTML = `<span style="color:${d212.pnl_eur >= 0 ? 'var(--success)' : 'var(--danger)'};">${eurStr}</span> <span style="font-size:0.85rem; color:var(--text-muted); font-weight:400;">/</span> <span style="color:${d212.pnl_usd >= 0 ? 'var(--success)' : 'var(--danger)'};">${usdStr}</span>`;
+            }
+
+            const countElem212 = document.getElementById('journal-t212-count');
+            if (countElem212) countElem212.textContent = `${d212.trades} trades clôturés (${d212.wins} gagnants / ${d212.losses} perdants)`;
+
+            // Account Breakdown Cards Update (PEA, CTO Euro, CTO Dollar)
+            ['PEA', 'CTO Euro', 'CTO Dollar'].forEach(acc => {
                 const d = byAcc[acc];
                 const rate = d.trades > 0 ? ((d.wins / d.trades) * 100).toFixed(1) : '0.0';
-                const prefix = acc === 'PEA' ? 'pea' : (acc === 'CTO Euro' ? 'eur' : (acc === 'CTO Dollar' ? 'usd' : 't212'));
+                const prefix = acc === 'PEA' ? 'pea' : (acc === 'CTO Euro' ? 'eur' : 'usd');
                 const sym = acc === 'CTO Dollar' ? '$' : '€';
 
                 const rateElem = document.getElementById(`journal-${prefix}-rate`);

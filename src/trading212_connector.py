@@ -574,7 +574,7 @@ def get_trading212_open_positions(force_refresh=False):
         return []
 
 
-def get_trading212_orders_history(limit=50, max_pages=3):
+def get_trading212_orders_history(limit=50, max_pages=50):
     """
     Récupère l'historique des ordres exécutés sur Trading 212 via l'endpoint officiel v0
     (/equity/history/orders) avec gestion de la pagination par curseur.
@@ -654,34 +654,51 @@ def get_trading212_dividends_history(limit=50):
 
 def sync_trading212_history_to_journal():
     """
-    Récupère l'historique des ordres exécutés via l'API Trading 212 et construit les entrées du Journal de Trading.
-    Gère à la fois le format structuré {order: ..., fill: ...} et les formats directs d'ordres.
+    Récupère l'historique complet des ordres exécutés via l'API Trading 212 et construit les entrées du Journal de Trading.
+    Applique une réconciliation chronologique FIFO des achats et des ventes pour déterminer précisément :
+      - La date d'ouverture réelle (date d'achat initial)
+      - La date de clôture (date d'exécution de la vente)
+      - La durée exacte de détention (days_held)
+      - Le PRU, prix de sortie, P&L net et devise associés
     """
-    orders = get_trading212_orders_history(limit=50, max_pages=4)
+    from collections import defaultdict
+    from datetime import datetime
+
+    orders = get_trading212_orders_history(limit=50, max_pages=50)
     if not orders:
         return []
 
-    closed_trades = []
+    def parse_item_dt(item):
+        order = item.get("order", item) if isinstance(item, dict) else {}
+        fill = item.get("fill", {}) if isinstance(item, dict) else {}
+        raw = fill.get("filledAt") or order.get("createdAt") or ""
+        s = str(raw).replace("Z", "").split(".")[0]
+        try:
+            return datetime.fromisoformat(s)
+        except Exception:
+            return datetime.min
+
+    filled_items = []
     for item in orders:
         if not isinstance(item, dict):
             continue
+        order = item.get("order", item)
+        status = str(order.get("status", "")).upper()
+        if status == "FILLED":
+            filled_items.append(item)
 
-        # Extraction de l'ordre et du fill
+    filled_items.sort(key=parse_item_dt)
+
+    buy_lots = defaultdict(list)
+    closed_trades = []
+
+    for item in filled_items:
         order = item.get("order", item)
         fill = item.get("fill", {})
 
-        status = str(order.get("status", "")).upper()
-        if status != "FILLED":
-            continue
-
         side = str(order.get("side", "")).upper()
-        if side != "SELL":
-            continue
-
-        order_id = str(order.get("id", fill.get("id", "")))
         raw_ticker = str(order.get("ticker", item.get("ticker", "")))
         ticker = normalize_t212_ticker(raw_ticker)
-
         instrument = order.get("instrument", {})
         name = instrument.get("name") or ticker
 
@@ -695,6 +712,12 @@ def sync_trading212_history_to_journal():
         fill_price = float(
             fill.get("price", order.get("fillPrice", order.get("limitPrice", 0.0)))
         )
+        dt = parse_item_dt(item)
+        exec_date = (
+            dt.strftime("%Y-%m-%d %H:%M:%S")
+            if dt != datetime.min
+            else time.strftime("%Y-%m-%d %H:%M:%S")
+        )
 
         wallet = fill.get("walletImpact", {})
         currency = (
@@ -707,43 +730,79 @@ def sync_trading212_history_to_journal():
             )
         )
 
-        pnl = float(
-            wallet.get("realisedProfitLoss", order.get("ppl", order.get("result", 0.0)))
-        )
-        net_val = float(wallet.get("netValue", fill_price * qty))
-
-        invested = (net_val - pnl) if (net_val > 0 and pnl != 0) else (fill_price * qty)
-        pru = (invested / qty) if (qty > 0 and invested > 0) else fill_price
-        pnl_pct = (pnl / invested * 100) if invested > 0 else 0.0
-
-        exec_date = str(
-            fill.get(
-                "filledAt", order.get("createdAt", time.strftime("%Y-%m-%d %H:%M:%S"))
+        if side == "BUY":
+            buy_lots[ticker].append(
+                {
+                    "qty": qty,
+                    "price": fill_price,
+                    "dt": dt,
+                    "date_str": exec_date,
+                }
             )
-        )
-        if "T" in exec_date:
-            exec_date = exec_date.replace("T", " ").split(".")[0].replace("Z", "")
+        elif side == "SELL":
+            order_id = str(order.get("id", fill.get("id", "")))
 
-        closed_trades.append(
-            {
-                "id": f"T212_{order_id}",
-                "symbol": ticker,
-                "name": name,
-                "open_time": exec_date,
-                "close_time": exec_date,
-                "pru": round(pru, 2),
-                "exit_price": round(fill_price, 2),
-                "quantity": qty,
-                "invested_amount": round(invested, 2),
-                "pnl_amount": round(pnl, 2),
-                "pnl_pct": round(pnl_pct, 2),
-                "days_held": 1,
-                "result": "GAIN 🟢" if pnl >= 0 else "PERTE 🔴",
-                "account": "Trading 212",
-                "currency": currency,
-                "comment": "Synchronisé via API Trading 212",
-            }
-        )
+            # Réconciliation FIFO pour trouver la date d'achat initiale
+            needed_qty = qty
+            earliest_buy_dt = None
+            earliest_buy_str = None
+
+            while needed_qty > 0.000001 and buy_lots[ticker]:
+                lot = buy_lots[ticker][0]
+                if earliest_buy_dt is None:
+                    earliest_buy_dt = lot["dt"]
+                    earliest_buy_str = lot["date_str"]
+                if lot["qty"] <= needed_qty + 0.000001:
+                    needed_qty -= lot["qty"]
+                    buy_lots[ticker].pop(0)
+                else:
+                    lot["qty"] -= needed_qty
+                    needed_qty = 0.0
+                    break
+
+            open_time_str = earliest_buy_str or exec_date
+            close_time_str = exec_date
+
+            days_held = 0
+            if earliest_buy_dt and dt and dt >= earliest_buy_dt:
+                days_held = max(0, (dt - earliest_buy_dt).days)
+
+            pnl = float(
+                wallet.get(
+                    "realisedProfitLoss", order.get("ppl", order.get("result", 0.0))
+                )
+            )
+            net_val = float(wallet.get("netValue", fill_price * qty))
+
+            invested = (
+                (net_val - pnl)
+                if (net_val > 0 and pnl != 0)
+                else (fill_price * qty)
+            )
+            pru = (invested / qty) if (qty > 0 and invested > 0) else fill_price
+            pnl_pct = (pnl / invested * 100) if invested > 0 else 0.0
+
+            closed_trades.append(
+                {
+                    "id": f"T212_{order_id}",
+                    "symbol": ticker,
+                    "name": name,
+                    "open_time": open_time_str,
+                    "close_time": close_time_str,
+                    "pru": round(pru, 4),
+                    "exit_price": round(fill_price, 4),
+                    "quantity": qty,
+                    "invested_amount": round(invested, 2),
+                    "pnl_amount": round(pnl, 2),
+                    "pnl_pct": round(pnl_pct, 2),
+                    "days_held": days_held,
+                    "result": "GAIN 🟢" if pnl >= 0 else "PERTE 🔴",
+                    "account": "Trading 212",
+                    "broker": "Trading 212",
+                    "currency": currency,
+                    "comment": f"Synchronisé via API Trading 212 (#{order_id})",
+                }
+            )
 
     return closed_trades
 
@@ -914,10 +973,11 @@ def parse_trading212_csv(csv_text_or_bytes):
         if any(k in action for k in ["sell", "vente"]):
             if qty > 0 and (price > 0 or total_val > 0):
                 exit_price = price if price > 0 else (total_val / qty)
+                nominal_sale = exit_price * qty
                 invested = (
-                    (total_val - pnl_amount)
-                    if total_val > 0
-                    else (price * qty - pnl_amount)
+                    (nominal_sale - pnl_amount)
+                    if (nominal_sale > 0 and pnl_amount != 0)
+                    else nominal_sale
                 )
                 pru = (invested / qty) if (qty > 0 and invested > 0) else exit_price
                 pnl_pct = (pnl_amount / invested * 100) if invested > 0 else 0.0

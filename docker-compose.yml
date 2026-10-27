@@ -33,6 +33,7 @@ services:
       - db
     volumes:
       - ./data:/app/data
+      - ./historique:/app/historique
 
   robot:
     build: .
@@ -52,6 +53,7 @@ services:
       - db
     volumes:
       - ./data:/app/data
+      - ./historique:/app/historique
 
   caddy:
     image: caddy:2-alpine

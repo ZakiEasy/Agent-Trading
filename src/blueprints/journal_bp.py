@@ -105,15 +105,12 @@ def get_journal_history():
     Retourne l'historique complet des trades clôturés avec statistiques de performance (Win Rate, P&L, etc.).
     """
     auto_sync = request.args.get("auto_sync", "true").lower() in ["true", "1", "yes"]
-    if auto_sync:
+    force = request.args.get("force", "false").lower() in ["true", "1", "yes"]
+    if auto_sync or force:
         try:
             t212_trades = sync_trading212_history_to_journal()
             if t212_trades:
-                existing = get_db_trade_journal() or []
-                seen_ids = {str(t.get("id")) for t in existing if t.get("id")}
-                new_t = [t for t in t212_trades if str(t.get("id")) not in seen_ids]
-                if new_t:
-                    batch_save_trade_journal(new_t)
+                batch_save_trade_journal(t212_trades)
         except Exception as err:
             logger.warning(f"Auto-sync Trading 212 skipped or failed: {err}")
 

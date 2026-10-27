@@ -691,6 +691,7 @@ def parse_xtb_excel_file(file_content_or_path, default_account=None):
                     .str.contains("Profit|Total|nan", case=False, na=False)
                 ]
 
+                seen_in_sheet = {}
                 for _, r in data_df.iterrows():
                     raw_ticker = str(r.get("Ticker", "")).strip()
                     if not raw_ticker:
@@ -754,9 +755,24 @@ def parse_xtb_excel_file(file_content_or_path, default_account=None):
                         except:
                             days_held = 0
 
+                    clean_close = (
+                        str(close_time).strip().replace(" ", "_").replace(":", "")
+                    )
+                    base_id = (
+                        f"XTB_{pos_id}_{clean_close}"
+                        if (pos_id and clean_close)
+                        else (pos_id or f"XTB-{ticker}-{open_time[:10]}")
+                    )
+                    seen_in_sheet[base_id] = seen_in_sheet.get(base_id, 0) + 1
+                    trade_id = (
+                        base_id
+                        if seen_in_sheet[base_id] == 1
+                        else f"{base_id}_sub{seen_in_sheet[base_id]}"
+                    )
+
                     result["closed_positions"].append(
                         {
-                            "id": pos_id or f"XTB-{ticker}-{open_time[:10]}",
+                            "id": trade_id,
                             "symbol": ticker,
                             "name": name,
                             "open_time": open_time[:19] if len(open_time) >= 10 else "",
@@ -1066,17 +1082,29 @@ def calculate_trading_performance_stats(closed_trades):
     by_account = {}
     for t in closed_trades:
         acc = t.get("account", "Autres")
+        curr = t.get("currency", "EUR")
+        pnl = safe_float(t.get("pnl_amount", 0))
         if acc not in by_account:
             by_account[acc] = {
                 "trades": 0,
                 "pnl": 0.0,
-                "currency": t.get("currency", "EUR"),
+                "pnl_eur": 0.0,
+                "pnl_usd": 0.0,
+                "currency": curr,
                 "wins": 0,
+                "losses": 0,
             }
         by_account[acc]["trades"] += 1
-        by_account[acc]["pnl"] += safe_float(t.get("pnl_amount", 0))
-        if safe_float(t.get("pnl_amount", 0)) >= 0:
+        by_account[acc]["pnl"] += pnl
+        if curr == "USD":
+            by_account[acc]["pnl_usd"] += pnl
+        else:
+            by_account[acc]["pnl_eur"] += pnl
+
+        if pnl >= 0:
             by_account[acc]["wins"] += 1
+        else:
+            by_account[acc]["losses"] += 1
 
     for acc, data in by_account.items():
         data["win_rate"] = (
@@ -1085,6 +1113,8 @@ def calculate_trading_performance_stats(closed_trades):
             else 0.0
         )
         data["pnl"] = round(data["pnl"], 2)
+        data["pnl_eur"] = round(data["pnl_eur"], 2)
+        data["pnl_usd"] = round(data["pnl_usd"], 2)
 
     return {
         "total_trades": total_trades,

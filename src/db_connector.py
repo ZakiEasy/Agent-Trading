@@ -643,7 +643,12 @@ def batch_save_trade_journal(trades_list):
                             pru, exit_price, quantity, invested_amount, pnl_amount, pnl_pct, result, currency, notes
                         ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                         ON CONFLICT (id) DO UPDATE SET
+                            symbol = EXCLUDED.symbol,
                             company_name = EXCLUDED.company_name,
+                            broker = EXCLUDED.broker,
+                            account_type = EXCLUDED.account_type,
+                            entry_date = EXCLUDED.entry_date,
+                            exit_date = EXCLUDED.exit_date,
                             pru = EXCLUDED.pru,
                             exit_price = EXCLUDED.exit_price,
                             quantity = EXCLUDED.quantity,
@@ -651,6 +656,7 @@ def batch_save_trade_journal(trades_list):
                             pnl_amount = EXCLUDED.pnl_amount,
                             pnl_pct = EXCLUDED.pnl_pct,
                             result = EXCLUDED.result,
+                            currency = EXCLUDED.currency,
                             notes = EXCLUDED.notes;
                     """,
                         (

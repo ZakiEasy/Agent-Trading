@@ -537,24 +537,25 @@ def update_paper_positions(current_prices):
                             except:
                                 tranches = {}
 
-                        macro_sl = float(pos.get("stop_loss_price") or tranches.get("macro_sl", 0.0))
+                        macro_sl = float(tranches.get("macro_sl", 0.0) or pos.get("stop_loss_price") or 0.0)
                         tp1 = float(pos.get("tp1_price") or tranches.get("tp1", entry * 1.015))
                         tp2 = float(pos.get("tp2_price") or tranches.get("tp2", tranches.get("tp_nominal", entry * 1.025)))
                         tp_relief = float(tranches.get("tp_relief", entry * 1.03))
 
                         # =====================================================
-                        # A. STOP-LOSS MACRO (Invalidation Ultime)
+                        # A. STOP-LOSS MACRO (Invalidation Ultime pour tranches actives)
                         # =====================================================
-                        if macro_sl > 0 and current_price <= macro_sl:
+                        if status != "TP1_HIT" and macro_sl > 0 and current_price <= macro_sl:
                             new_status = "STOPPED_MACRO"
                             cash_to_return = qty * current_price
                             pnl_to_realize = (current_price * qty) - nominal
+                            realized_total = float(pos.get("realized_pnl") or 0) + float(pnl_to_realize)
 
                             cur.execute("""
                                 UPDATE public.paper_trading_positions
                                 SET status = %s, realized_pnl = %s, closed_at = NOW()
                                 WHERE id = %s;
-                            """, (new_status, pnl_to_realize, pos["id"]))
+                            """, (new_status, realized_total, pos["id"]))
 
                             # Restitution des fonds
                             if currency == "USD":
