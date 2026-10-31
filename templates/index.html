@@ -3076,9 +3076,12 @@
                 <button id="btn-paper-filter-scale" class="btn btn-secondary" onclick="setPaperFilter('sniper_scale')" style="padding: 0.4rem 0.9rem; font-size: 0.82rem; border-radius: 8px;">
                     🦅 Agent 2 : Sniper & Scale (Lissage 3 Tranches)
                 </button>
+                <button id="btn-paper-filter-alpaca" class="btn btn-secondary" onclick="setPaperFilter('alpaca_scale')" style="padding: 0.4rem 0.9rem; font-size: 0.82rem; border-radius: 8px;">
+                    🦙 Agent 3 : Alpaca Paper (Scale $)
+                </button>
             </div>
 
-            <!-- Grille Comparatif Duel des Deux Agents -->
+            <!-- Grille Comparatif Duel des Agents -->
             <div class="metrics-grid" style="grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1.5rem; margin-bottom: 2rem;">
                 <!-- Carte Agent 1 -->
                 <div class="glass-card" style="border-left: 4px solid #8e44ad; position: relative;">
@@ -3142,6 +3145,38 @@
                         </div>
                     </div>
                     <div style="font-size: 0.75rem; color: var(--text-muted);" id="duel-scale-trades">0 trades clôturés | 0 en cours</div>
+                </div>
+
+                <!-- Carte Agent 3 : Alpaca Paper (Scale $) -->
+                <div class="glass-card" style="border-left: 4px solid #06b6d4; position: relative; background: linear-gradient(135deg, rgba(6, 182, 212, 0.05) 0%, rgba(255, 255, 255, 0.01) 100%);">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
+                        <div style="font-weight: 800; font-size: 1.05rem; color: #38bdf8; display: flex; align-items: center; gap: 0.4rem;">
+                            <span>🦙</span> Agent 3 : Alpaca Scale ($)
+                        </div>
+                        <span class="badge" style="background: rgba(6, 182, 212, 0.2); color: #38bdf8; border: 1px solid #06b6d4;" id="duel-alpaca-badge">Alpaca Live REST</span>
+                    </div>
+                    <p style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 0.85rem;">
+                        Enveloppe plafonnée 10 000 $, actions US en $ uniquement, réplication Sniper & Scale 3T avec ordres réels sur Alpaca Paper API.
+                    </p>
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; margin-bottom: 0.75rem; background: rgba(255,255,255,0.02); padding: 0.65rem; border-radius: 8px;">
+                        <div>
+                            <div style="font-size: 0.72rem; color: var(--text-muted);">Solde Enveloppe ($)</div>
+                            <div style="font-weight: 700; font-size: 0.95rem; color: #38bdf8;" id="duel-alpaca-capital">-- $</div>
+                        </div>
+                        <div>
+                            <div style="font-size: 0.72rem; color: var(--text-muted);">PnL Net Réalisé</div>
+                            <div style="font-weight: 800; font-size: 0.95rem;" id="duel-alpaca-pnl">0.00 $</div>
+                        </div>
+                        <div>
+                            <div style="font-size: 0.72rem; color: var(--text-muted);">Taux de Réussite</div>
+                            <div style="font-weight: 800; font-size: 0.95rem; color: #34d399;" id="duel-alpaca-winrate">0.0 %</div>
+                        </div>
+                        <div>
+                            <div style="font-size: 0.72rem; color: var(--text-muted);">Profit Factor</div>
+                            <div style="font-weight: 800; font-size: 0.95rem; color: #38bdf8;" id="duel-alpaca-pf">0.00</div>
+                        </div>
+                    </div>
+                    <div style="font-size: 0.75rem; color: var(--text-muted);" id="duel-alpaca-trades">0 trades clôturés | 0 en cours</div>
                 </div>
             </div>
             
@@ -3322,6 +3357,11 @@
                                 <span style="display: inline-block; width: 10px; height: 10px; background: #fbbf24; border-radius: 50%;"></span>
                                 <strong style="color: #fbbf24;">🦅 Agent 2 (Sniper & Scale) :</strong>
                                 <span id="chart-legend-scale-val" style="color: var(--text-color); font-weight: 700;">--</span>
+                            </div>
+                            <div style="display: flex; align-items: center; gap: 0.45rem;">
+                                <span style="display: inline-block; width: 10px; height: 10px; background: #06b6d4; border-radius: 50%;"></span>
+                                <strong style="color: #06b6d4;">🦙 Agent 3 (Alpaca Scale $) :</strong>
+                                <span id="chart-legend-alpaca-val" style="color: var(--text-color); font-weight: 700;">--</span>
                             </div>
                             <div style="display: flex; align-items: center; gap: 0.45rem;" id="chart-legend-total-container">
                                 <span style="display: inline-block; width: 10px; height: 10px; background: #10b981; border-radius: 50%;"></span>
@@ -6856,11 +6896,12 @@
                 if (query && !sym.includes(query) && !name.includes(query)) return false;
 
                 const acc = (t.account || '');
+                const broker = (t.broker || '');
                 if (accFilter !== 'all') {
                     if (accFilter === 'PEA' && !acc.includes('PEA')) return false;
                     if (accFilter === 'CTO Euro' && !acc.includes('Euro')) return false;
                     if (accFilter === 'CTO Dollar' && !acc.includes('Dollar') && !acc.includes('USD')) return false;
-                    if (accFilter === 'Trading 212' && !acc.includes('212') && !acc.includes('T212')) return false;
+                    if (accFilter === 'Trading 212' && !acc.includes('212') && !acc.includes('T212') && !broker.includes('212')) return false;
                 }
 
                 const pnl = Number(t.pnl_amount) || 0;
@@ -6925,10 +6966,10 @@
                 const isWin = pnlAmt >= 0;
                 const pnlColor = isWin ? 'var(--success)' : 'var(--danger)';
 
+                const isT212 = (t.account && (t.account.includes('212') || t.account.includes('T212'))) || (t.broker && t.broker.includes('212'));
                 const isPea = t.account && t.account.includes('PEA');
                 const isUsd = t.account && (t.account.includes('Dollar') || t.account.includes('USD'));
-                const isT212 = t.account && (t.account.includes('212') || t.account.includes('T212'));
-                const accBadge = isPea ? '<span class="badge badge-pea">🇫🇷 PEA</span>' : isUsd ? '<span class="badge badge-cto">🇺🇸 CTO US</span>' : isT212 ? '<span class="badge badge-primary">📱 Trading 212</span>' : '<span class="badge badge-success">💶 CTO EUR</span>';
+                const accBadge = isT212 ? '<span class="badge badge-primary">📱 Trading 212</span>' : isPea ? '<span class="badge badge-pea">🇫🇷 PEA</span>' : isUsd ? '<span class="badge badge-cto">🇺🇸 CTO US</span>' : '<span class="badge badge-success">💶 CTO EUR</span>';
 
                 const closeDateStr = t.close_time ? String(t.close_time).substring(0, 10) : (t.open_time ? String(t.open_time).substring(0, 10) : '--');
 
@@ -11039,13 +11080,15 @@ Swing : ${data.jev.swing_prob}% favorable`);
             const btnAll = document.getElementById('btn-paper-filter-all');
             const btnSniper = document.getElementById('btn-paper-filter-sniper');
             const btnScale = document.getElementById('btn-paper-filter-scale');
+            const btnAlpaca = document.getElementById('btn-paper-filter-alpaca');
             if (btnAll) btnAll.className = filter === 'all' ? 'btn btn-primary' : 'btn btn-secondary';
             if (btnSniper) btnSniper.className = filter === 'sniper_strict' ? 'btn btn-primary' : 'btn btn-secondary';
             if (btnScale) btnScale.className = filter === 'sniper_scale' ? 'btn btn-primary' : 'btn btn-secondary';
+            if (btnAlpaca) btnAlpaca.className = filter === 'alpaca_scale' ? 'btn btn-primary' : 'btn btn-secondary';
             
             const activeBadge = document.getElementById('active-positions-filter-badge');
             const histBadge = document.getElementById('history-positions-filter-badge');
-            const filterLabel = filter === 'all' ? 'Tous les Agents' : (filter === 'sniper_scale' ? '🦅 Sniper & Scale' : '🎯 Sniper Strict');
+            const filterLabel = filter === 'all' ? 'Tous les Agents' : (filter === 'sniper_scale' ? '🦅 Sniper & Scale' : (filter === 'alpaca_scale' ? '🦙 Alpaca Scale ($)' : '🎯 Sniper Strict'));
             if (activeBadge) activeBadge.textContent = filterLabel;
             if (histBadge) histBadge.textContent = filterLabel;
 
@@ -11120,10 +11163,13 @@ Swing : ${data.jev.swing_prob}% favorable`);
 
             const sniperData = (data.by_strategy && data.by_strategy.sniper_strict) || {};
             const scaleData = (data.by_strategy && data.by_strategy.sniper_scale) || {};
+            const alpacaData = (data.by_strategy && data.by_strategy.alpaca_scale) || {};
             const sniperAcc = sniperData.account || {};
             const scaleAcc = scaleData.account || {};
+            const alpacaAcc = alpacaData.account || {};
             const sniperStats = sniperData.stats || {};
             const scaleStats = scaleData.stats || {};
+            const alpacaStats = alpacaData.stats || {};
 
             // 1. DUEL CARDS
             // Agent 1 Sniper
@@ -11170,6 +11216,39 @@ Swing : ${data.jev.swing_prob}% favorable`);
                 elScaleTrades.textContent = `${scaleStats.total_trades || 0} trades clôturés (${scaleStats.win_count || 0}W / ${scaleStats.loss_count || 0}L) | ${scaleStats.active_trades || 0} en cours`;
             }
 
+            // Agent 3 Alpaca
+            const elAlpacaCap = document.getElementById('duel-alpaca-capital');
+            if (elAlpacaCap) {
+                const usd = parseFloat(alpacaAcc.balance_usd || 10000).toLocaleString('en-US', {style: 'currency', currency: 'USD'});
+                elAlpacaCap.textContent = `${usd} / 10 000 $`;
+            }
+            const elAlpacaPnl = document.getElementById('duel-alpaca-pnl');
+            if (elAlpacaPnl) {
+                const pnl = parseFloat(alpacaStats.pnl_usd || 0);
+                elAlpacaPnl.textContent = `${pnl >= 0 ? '+' : ''}${pnl.toFixed(2)} $`;
+                elAlpacaPnl.style.color = pnl >= 0 ? 'var(--success)' : 'var(--danger)';
+            }
+            const elAlpacaWr = document.getElementById('duel-alpaca-winrate');
+            if (elAlpacaWr) elAlpacaWr.textContent = `${parseFloat(alpacaStats.win_rate || 0).toFixed(1)} %`;
+            const elAlpacaPf = document.getElementById('duel-alpaca-pf');
+            if (elAlpacaPf) elAlpacaPf.textContent = alpacaStats.profit_factor ?? '0.00';
+            const elAlpacaTrades = document.getElementById('duel-alpaca-trades');
+            if (elAlpacaTrades) {
+                elAlpacaTrades.textContent = `${alpacaStats.total_trades || 0} trades clôturés (${alpacaStats.win_count || 0}W / ${alpacaStats.loss_count || 0}L) | ${alpacaStats.active_trades || 0} en cours`;
+            }
+            const elAlpacaBadge = document.getElementById('duel-alpaca-badge');
+            if (elAlpacaBadge && alpacaData.alpaca_status) {
+                if (alpacaData.alpaca_status.connected) {
+                    elAlpacaBadge.textContent = "🟢 Alpaca Connecté";
+                    elAlpacaBadge.style.color = "#34d399";
+                    elAlpacaBadge.style.borderColor = "#10b981";
+                } else {
+                    elAlpacaBadge.textContent = "⚠️ Alpaca Hors Ligne";
+                    elAlpacaBadge.style.color = "#f87171";
+                    elAlpacaBadge.style.borderColor = "#ef4444";
+                }
+            }
+
             // 2. FILTERED DATASETS
             let displayActive = data.active_positions || [];
             let displayHistory = data.history || [];
@@ -11186,9 +11265,14 @@ Swing : ${data.jev.swing_prob}% favorable`);
                 displayHistory = displayHistory.filter(p => (p.strategy || '') === 'sniper_scale');
                 displayEurBalance = parseFloat(scaleAcc.balance_eur || 0);
                 displayUsdBalance = parseFloat(scaleAcc.balance_usd || 0);
+            } else if (filter === 'alpaca_scale') {
+                displayActive = displayActive.filter(p => (p.strategy || '') === 'alpaca_scale');
+                displayHistory = displayHistory.filter(p => (p.strategy || '') === 'alpaca_scale');
+                displayEurBalance = 0;
+                displayUsdBalance = parseFloat(alpacaAcc.balance_usd || 0);
             } else {
                 displayEurBalance = parseFloat(sniperAcc.balance_eur || 0) + parseFloat(scaleAcc.balance_eur || 0);
-                displayUsdBalance = parseFloat(sniperAcc.balance_usd || 0) + parseFloat(scaleAcc.balance_usd || 0);
+                displayUsdBalance = parseFloat(sniperAcc.balance_usd || 0) + parseFloat(scaleAcc.balance_usd || 0) + parseFloat(alpacaAcc.balance_usd || 0);
             }
 
             // Header summary cards
@@ -11212,7 +11296,7 @@ Swing : ${data.jev.swing_prob}% favorable`);
             const formatStatusBadge = (p) => {
                 const strat = p.strategy || 'sniper_strict';
                 const st = p.status || 'OPEN';
-                if (strat === 'sniper_scale') {
+                if (strat === 'sniper_scale' || strat === 'alpaca_scale') {
                     if (st === 'OPEN' || st === 'OPEN_T1') return '<span class="badge" style="background: rgba(245, 158, 11, 0.2); color: #fbbf24; border: 1px solid #f59e0b;">T1 Sniper (25%)</span>';
                     if (st === 'TP1_HIT') return '<span class="badge badge-success">TP1 (Step Stop BE)</span>';
                     if (st === 'T2_ACTIVE') return '<span class="badge" style="background: rgba(245, 158, 11, 0.35); color: #fbbf24; border: 1px solid #f59e0b;">T2 Renfort (60%)</span>';
@@ -11233,6 +11317,9 @@ Swing : ${data.jev.swing_prob}% favorable`);
             };
 
             const formatStrategyBadge = (strat) => {
+                if (strat === 'alpaca_scale') {
+                    return '<span class="badge" style="background: rgba(6, 182, 212, 0.2); color: #38bdf8; border: 1px solid #06b6d4; font-size: 0.75rem;">🦙 Alpaca Scale ($)</span>';
+                }
                 if (strat === 'sniper_scale') {
                     return '<span class="badge" style="background: rgba(245, 158, 11, 0.2); color: #fbbf24; border: 1px solid #f59e0b; font-size: 0.75rem;">🦅 Sniper & Scale</span>';
                 }
@@ -11424,8 +11511,10 @@ Swing : ${data.jev.swing_prob}% favorable`);
             const USD_TO_EUR = 0.91;
             const sniperData = (data.by_strategy && data.by_strategy.sniper_strict) || {};
             const scaleData = (data.by_strategy && data.by_strategy.sniper_scale) || {};
+            const alpacaData = (data.by_strategy && data.by_strategy.alpaca_scale) || {};
             const sniperAcc = sniperData.account || (data.accounts && data.accounts.sniper_strict) || {};
             const scaleAcc = scaleData.account || (data.accounts && data.accounts.sniper_scale) || {};
+            const alpacaAcc = alpacaData.account || (data.accounts && data.accounts.alpaca_scale) || {};
 
             const initSniperEur = parseFloat(sniperAcc.initial_eur || 10000);
             const initSniperUsd = parseFloat(sniperAcc.initial_usd || 10000);
@@ -11435,7 +11524,10 @@ Swing : ${data.jev.swing_prob}% favorable`);
             const initScaleUsd = parseFloat(scaleAcc.initial_usd || 10000);
             const initScaleTotal = initScaleEur + (initScaleUsd * USD_TO_EUR);
 
-            const initGlobalTotal = initSniperTotal + initScaleTotal;
+            const initAlpacaUsd = parseFloat(alpacaAcc.initial_usd || 10000);
+            const initAlpacaTotal = initAlpacaUsd * USD_TO_EUR;
+
+            const initGlobalTotal = initSniperTotal + initScaleTotal + initAlpacaTotal;
 
             const currSniperEur = parseFloat(sniperAcc.balance_eur || initSniperEur);
             const currSniperUsd = parseFloat(sniperAcc.balance_usd || initSniperUsd);
@@ -11445,6 +11537,9 @@ Swing : ${data.jev.swing_prob}% favorable`);
             const currScaleUsd = parseFloat(scaleAcc.balance_usd || initScaleUsd);
             const currScaleTotal = currScaleEur + (currScaleUsd * USD_TO_EUR);
 
+            const currAlpacaUsd = parseFloat(alpacaAcc.balance_usd || initAlpacaUsd);
+            const currAlpacaTotal = currAlpacaUsd * USD_TO_EUR;
+
             // Chronological trades
             const allClosed = [...(data.history || [])]
                 .filter(p => p && p.closed_at)
@@ -11453,44 +11548,54 @@ Swing : ${data.jev.swing_prob}% favorable`);
             const labels = [];
             const ptsSniper = [];
             const ptsScale = [];
+            const ptsAlpaca = [];
             const ptsTotal = [];
 
             let runSniperCap = initSniperTotal;
             let runScaleCap = initScaleTotal;
+            let runAlpacaCap = initAlpacaTotal;
             let cumSniperPnl = 0.0;
             let cumScalePnl = 0.0;
+            let cumAlpacaPnl = 0.0;
 
-            const pushPoints = (lbl, cap1, cap2, pnl1, pnl2) => {
+            const pushPoints = (lbl, cap1, cap2, cap3, pnl1, pnl2, pnl3) => {
                 labels.push(lbl);
                 if (mode === 'capital') {
                     ptsSniper.push(parseFloat(cap1.toFixed(2)));
                     ptsScale.push(parseFloat(cap2.toFixed(2)));
-                    ptsTotal.push(parseFloat((cap1 + cap2).toFixed(2)));
+                    ptsAlpaca.push(parseFloat(cap3.toFixed(2)));
+                    ptsTotal.push(parseFloat((cap1 + cap2 + cap3).toFixed(2)));
                 } else if (mode === 'pnl') {
                     ptsSniper.push(parseFloat(pnl1.toFixed(2)));
                     ptsScale.push(parseFloat(pnl2.toFixed(2)));
-                    ptsTotal.push(parseFloat((pnl1 + pnl2).toFixed(2)));
+                    ptsAlpaca.push(parseFloat(pnl3.toFixed(2)));
+                    ptsTotal.push(parseFloat((pnl1 + pnl2 + pnl3).toFixed(2)));
                 } else { // 'perf'
                     const p1 = initSniperTotal > 0 ? (pnl1 / initSniperTotal) * 100 : 0;
                     const p2 = initScaleTotal > 0 ? (pnl2 / initScaleTotal) * 100 : 0;
-                    const pt = initGlobalTotal > 0 ? ((pnl1 + pnl2) / initGlobalTotal) * 100 : 0;
+                    const p3 = initAlpacaTotal > 0 ? (pnl3 / initAlpacaTotal) * 100 : 0;
+                    const pt = initGlobalTotal > 0 ? ((pnl1 + pnl2 + pnl3) / initGlobalTotal) * 100 : 0;
                     ptsSniper.push(parseFloat(p1.toFixed(2)));
                     ptsScale.push(parseFloat(p2.toFixed(2)));
+                    ptsAlpaca.push(parseFloat(p3.toFixed(2)));
                     ptsTotal.push(parseFloat(pt.toFixed(2)));
                 }
             };
 
             // 1. Initial Point ("Départ")
-            pushPoints("Départ", runSniperCap, runScaleCap, 0, 0);
+            pushPoints("Départ", runSniperCap, runScaleCap, runAlpacaCap, 0, 0, 0);
 
             // 2. Timeline of trades
             allClosed.forEach((t) => {
-                const strat = (t.strategy || 'sniper_strict') === 'sniper_scale' ? 'sniper_scale' : 'sniper_strict';
+                const strat = t.strategy || 'sniper_strict';
                 const pnl = parseFloat(t.realized_pnl || 0);
                 const pnl_eur = (t.currency === 'USD') ? pnl * USD_TO_EUR : pnl;
                 const dStr = new Date(t.closed_at).toLocaleDateString('fr-FR', {day: '2-digit', month: '2-digit'});
 
-                if (strat === 'sniper_scale') {
+                if (strat === 'alpaca_scale') {
+                    runAlpacaCap += pnl_eur;
+                    cumAlpacaPnl += pnl_eur;
+                } else if (strat === 'sniper_scale') {
                     runScaleCap += pnl_eur;
                     cumScalePnl += pnl_eur;
                 } else {
@@ -11498,17 +11603,19 @@ Swing : ${data.jev.swing_prob}% favorable`);
                     cumSniperPnl += pnl_eur;
                 }
 
-                pushPoints(dStr, runSniperCap, runScaleCap, cumSniperPnl, cumScalePnl);
+                pushPoints(dStr, runSniperCap, runScaleCap, runAlpacaCap, cumSniperPnl, cumScalePnl, cumAlpacaPnl);
             });
 
             // 3. Current Point ("Aujourd'hui")
             const finalSniperPnl = currSniperTotal - initSniperTotal;
             const finalScalePnl = currScaleTotal - initScaleTotal;
-            pushPoints("Aujourd'hui", currSniperTotal, currScaleTotal, finalSniperPnl, finalScalePnl);
+            const finalAlpacaPnl = currAlpacaTotal - initAlpacaTotal;
+            pushPoints("Aujourd'hui", currSniperTotal, currScaleTotal, currAlpacaTotal, finalSniperPnl, finalScalePnl, finalAlpacaPnl);
 
             // Update top chips / metrics
             const elLegSniper = document.getElementById('chart-legend-sniper-val');
             const elLegScale = document.getElementById('chart-legend-scale-val');
+            const elLegAlpaca = document.getElementById('chart-legend-alpaca-val');
             const elLegTotal = document.getElementById('chart-legend-total-val');
             const elLegTotalContainer = document.getElementById('chart-legend-total-container');
             const elChartBadge = document.getElementById('paper-chart-agent-badge');
@@ -11523,9 +11630,14 @@ Swing : ${data.jev.swing_prob}% favorable`);
                 else if (mode === 'pnl') elLegScale.textContent = `${finalScalePnl >= 0 ? '+' : ''}${finalScalePnl.toFixed(2)} €`;
                 else elLegScale.textContent = `${finalScalePnl >= 0 ? '+' : ''}${((finalScalePnl / initScaleTotal) * 100).toFixed(2)} %`;
             }
+            if (elLegAlpaca) {
+                if (mode === 'capital') elLegAlpaca.textContent = currAlpacaUsd.toLocaleString('en-US', {style: 'currency', currency: 'USD'});
+                else if (mode === 'pnl') elLegAlpaca.textContent = `${(finalAlpacaPnl / USD_TO_EUR) >= 0 ? '+' : ''}${(finalAlpacaPnl / USD_TO_EUR).toFixed(2)} $`;
+                else elLegAlpaca.textContent = `${finalAlpacaPnl >= 0 ? '+' : ''}${((finalAlpacaPnl / initAlpacaTotal) * 100).toFixed(2)} %`;
+            }
             if (elLegTotal) {
-                const finalTot = currSniperTotal + currScaleTotal;
-                const finalTotPnl = finalSniperPnl + finalScalePnl;
+                const finalTot = currSniperTotal + currScaleTotal + currAlpacaTotal;
+                const finalTotPnl = finalSniperPnl + finalScalePnl + finalAlpacaPnl;
                 if (mode === 'capital') elLegTotal.textContent = finalTot.toLocaleString('fr-FR', {style: 'currency', currency: 'EUR'});
                 else if (mode === 'pnl') elLegTotal.textContent = `${finalTotPnl >= 0 ? '+' : ''}${finalTotPnl.toFixed(2)} €`;
                 else elLegTotal.textContent = `${finalTotPnl >= 0 ? '+' : ''}${((finalTotPnl / initGlobalTotal) * 100).toFixed(2)} %`;
@@ -11534,7 +11646,8 @@ Swing : ${data.jev.swing_prob}% favorable`);
             if (elChartBadge) {
                 if (filter === 'sniper_strict') elChartBadge.textContent = "🎯 Focus Agent 1 (Sniper Strict)";
                 else if (filter === 'sniper_scale') elChartBadge.textContent = "🦅 Focus Agent 2 (Sniper & Scale)";
-                else elChartBadge.textContent = "🏆 Duel Comparatif Multi-Agents";
+                else if (filter === 'alpaca_scale') elChartBadge.textContent = "🦙 Focus Agent 3 (Alpaca Scale $)";
+                else elChartBadge.textContent = "🏆 Duel Comparatif Multi-Agents (3 Agents)";
             }
 
             // Datasets definition
@@ -11562,6 +11675,18 @@ Swing : ${data.jev.swing_prob}% favorable`);
                 tension: 0.25
             };
 
+            const datasetAlpaca = {
+                label: '🦙 Agent 3 : Alpaca Scale ($)',
+                data: ptsAlpaca,
+                borderColor: '#06b6d4',
+                backgroundColor: filter === 'alpaca_scale' ? 'rgba(6, 182, 212, 0.12)' : 'rgba(6, 182, 212, 0.03)',
+                borderWidth: filter === 'alpaca_scale' ? 3 : 2,
+                pointRadius: labels.length > 35 ? 0 : 3,
+                pointHoverRadius: 6,
+                fill: filter === 'alpaca_scale',
+                tension: 0.25
+            };
+
             const datasetTotal = {
                 label: '💼 Portefeuille Total Combiné',
                 data: ptsTotal,
@@ -11582,9 +11707,13 @@ Swing : ${data.jev.swing_prob}% favorable`);
             } else if (filter === 'sniper_scale') {
                 datasets.push(datasetScale);
                 if (elLegTotalContainer) elLegTotalContainer.style.display = 'none';
+            } else if (filter === 'alpaca_scale') {
+                datasets.push(datasetAlpaca);
+                if (elLegTotalContainer) elLegTotalContainer.style.display = 'none';
             } else {
                 datasets.push(datasetSniper);
                 datasets.push(datasetScale);
+                datasets.push(datasetAlpaca);
                 datasets.push(datasetTotal);
                 if (elLegTotalContainer) elLegTotalContainer.style.display = 'flex';
             }

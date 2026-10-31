@@ -19,6 +19,7 @@ _T212_CACHE = {
     "portfolio": {"data": None, "ts": 0},
     "account": {"data": None, "ts": 0},
 }
+_T212_JOURNAL_CACHE = {"data": None, "ts": 0}
 T212_CACHE_TTL = 60  # secondes
 
 # Clés API dynamiques séparées : LECTURE SEULE vs EXÉCUTION / ROBOT
@@ -128,6 +129,7 @@ def set_runtime_trading212_config(
         "portfolio": {"data": None, "ts": 0},
         "account": {"data": None, "ts": 0},
     }
+    _T212_JOURNAL_CACHE = {"data": None, "ts": 0}
 
     # Sauvegarder immédiatement dans Supabase
     save_persisted_trading212_config()
@@ -652,7 +654,7 @@ def get_trading212_dividends_history(limit=50):
         return []
 
 
-def sync_trading212_history_to_journal():
+def sync_trading212_history_to_journal(force=False):
     """
     Récupère l'historique complet des ordres exécutés via l'API Trading 212 et construit les entrées du Journal de Trading.
     Applique une réconciliation chronologique FIFO des achats et des ventes pour déterminer précisément :
@@ -661,12 +663,17 @@ def sync_trading212_history_to_journal():
       - La durée exacte de détention (days_held)
       - Le PRU, prix de sortie, P&L net et devise associés
     """
+    global _T212_JOURNAL_CACHE
+    now = time.time()
+    if not force and _T212_JOURNAL_CACHE.get("data") is not None and (now - _T212_JOURNAL_CACHE.get("ts", 0) < 300):
+        return _T212_JOURNAL_CACHE["data"]
+
     from collections import defaultdict
     from datetime import datetime
 
     orders = get_trading212_orders_history(limit=50, max_pages=50)
     if not orders:
-        return []
+        return _T212_JOURNAL_CACHE.get("data") or []
 
     def parse_item_dt(item):
         order = item.get("order", item) if isinstance(item, dict) else {}
@@ -804,6 +811,7 @@ def sync_trading212_history_to_journal():
                 }
             )
 
+    _T212_JOURNAL_CACHE = {"data": closed_trades, "ts": now}
     return closed_trades
 
 

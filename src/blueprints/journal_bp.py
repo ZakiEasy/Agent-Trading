@@ -95,9 +95,12 @@ from src.institutional_engine import (
 
 journal_bp = Blueprint("journal_bp", __name__)
 
+_PROTOCOL_FEEDBACK_CACHE = {"data": None, "ts": 0}
+
 # To prevent circular dependency for get_detailed_analysis
 from src.analysis_engine import get_detailed_analysis
 from src.analysis_engine import analysis_cache
+from src.portfolio_tracker import calculate_trading_performance_stats
 
 @journal_bp.route("/api/journal/history")
 def get_journal_history():
@@ -108,7 +111,7 @@ def get_journal_history():
     force = request.args.get("force", "false").lower() in ["true", "1", "yes"]
     if auto_sync or force:
         try:
-            t212_trades = sync_trading212_history_to_journal()
+            t212_trades = sync_trading212_history_to_journal(force=force)
             if t212_trades:
                 batch_save_trade_journal(t212_trades)
         except Exception as err:

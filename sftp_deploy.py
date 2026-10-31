@@ -101,7 +101,7 @@ try:
         # Trigger Trading 212 history sync with FIFO
         "docker exec agent_trading_api python3 -c \"import requests; r = requests.post('http://127.0.0.1:5000/api/trading212/sync_history'); print('T212 Sync Response:', r.status_code, r.text)\"",
         # Query database to verify journal status
-        "docker exec agent_trading_db psql -U agent_trading_user -d agent_trading -c \"SELECT broker, currency, COUNT(*), ROUND(SUM(pnl)::numeric, 2) as total_pnl, ROUND(AVG(days_held)::numeric, 1) as avg_days_held FROM public.trade_journal GROUP BY broker, currency ORDER BY broker, currency;\"",
+        "docker exec agent_trading_db psql -U agent_trading_user -d agent_trading -c \"SELECT broker, currency, COUNT(*), ROUND(SUM(pnl_amount)::numeric, 2) as total_pnl FROM public.trade_journal GROUP BY broker, currency ORDER BY broker, currency;\"",
     ]
     for cmd in commands:
         print(f"Running: {cmd}")

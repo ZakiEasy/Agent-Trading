@@ -26,6 +26,7 @@ from src.portfolio_tracker import (
     find_anti_fifo_opportunities,
     calculate_monthly_rotation_by_stock,
 )
+from src.trading212_connector import parse_trading212_csv
 
 logger = logging.getLogger(__name__)
 portfolio_bp = Blueprint("portfolio_bp", __name__)
@@ -162,37 +163,6 @@ def add_portfolio_position():
             "error": "Erreur lors de l'enregistrement de la position en BDD.",
         }
     ), 500
-
-    pru = float(data.get("pru", 0))
-    qty = float(data.get("quantity", 1))
-
-    name = data.get("name")
-    if not name:
-        try:
-            t = yf.Ticker(symbol)
-            info = getattr(t, "info", {})
-            name = info.get("longName") or info.get("shortName") or symbol
-        except:
-            name = symbol
-
-    pos_data = {
-        "symbol": symbol,
-        "name": name,
-        "entry_date": data.get("entry_date") or datetime.now().strftime("%Y-%m-%d"),
-        "pru": pru,
-        "quantity": qty,
-        "stop_loss": float(data.get("stop_loss", pru * 0.97)),
-        "tp1": float(data.get("tp1", pru * 1.0125)),
-        "tp2": float(data.get("tp2", pru * 1.0225)),
-        "account": data.get("account", "PEA" if ".PA" in symbol else "CTO"),
-        "currency": data.get(
-            "currency", "EUR" if ".PA" in symbol or ".DE" in symbol else "USD"
-        ),
-        "notes": data.get("notes", ""),
-    }
-
-    success, msg = add_position_to_sheets(pos_data)
-    return jsonify({"success": success, "message": msg})
 
 @portfolio_bp.route("/api/portfolio/upload_report", methods=["POST"])
 @portfolio_bp.route("/api/portfolio/upload_csv", methods=["POST"])
