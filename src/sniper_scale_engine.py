@@ -1,9 +1,11 @@
 """
-Moteur d'Analyse Hybride "Sniper & Scale" (Version 1.0)
+Moteur d'Analyse Hybride "Sniper & Scale" (Version 2.0 - Allocation Dynamique par Grade)
 Confluence de trois moteurs :
   1. Qualité fondamentale extrême (Normes Sharia AAOIFI & Droit au Scaling AAA / BBB)
   2. Timing chirurgical Sniper pour la Tranche 1 (Mean Reversion / BB / RSI(2) / Stoch / Order Flow)
-  3. Construction de position fractionnée en 3 Tranches (Scale In : T1 25%, T2 35%, T3 40%)
+  3. Construction de position fractionnée en 3 Tranches dynamiques selon le Grade :
+     - Grade AAA (Forteresse) : T1 35% / T2 35% / T3 30% (Équilibré avec réserve de capitulation)
+     - Grade BBB (Standard Qualitatif) : T1 40% / T2 35% / T3 25% (Focus rebond T1-T2, exposition réduite en bas de cycle)
      avec Stop-Loss Macro élargi (2 à 5 ATR Hebdomadaires) et Sortie de Soulagement (PRU + 3%).
 """
 
@@ -130,9 +132,10 @@ def evaluate_fundamental_grade(sharia_data, fund_qual, info):
         return {
             "grade": "AAA (Forteresse)",
             "badge": "badge-success",
-            "justification": f"Bilan forteresse : Dette très faible ({debt_ratio:.1f}% < 15%), FCF récurrent et marge opérationnelle solide ({op_margin*100:.1f}%). Droit au lissage profond jusqu'à la MM200 Mensuelle accordé.",
+            "justification": f"Bilan forteresse : Dette très faible ({debt_ratio:.1f}% < 15%), FCF récurrent et marge opérationnelle solide ({op_margin*100:.1f}%). Droit au lissage profond jusqu'à la MM200 Mensuelle accordé (Tranches 35% / 35% / 30%).",
             "max_scaling_level": "MM200 Mensuelle",
             "atr_multiplier": 4.5,
+            "tranche_weights": (0.35, 0.35, 0.30),
         }
 
     # Critères Grade BBB : Standard Qualitatif
@@ -140,9 +143,10 @@ def evaluate_fundamental_grade(sharia_data, fund_qual, info):
         return {
             "grade": "BBB (Standard Qualitatif)",
             "badge": "badge-primary",
-            "justification": f"Conforme Sharia et rentable (Dette: {debt_ratio:.1f}% < 33%). Modèle viable mais plus cyclique. Droit au lissage limité à la MM200 Hebdomadaire.",
+            "justification": f"Conforme Sharia et rentable (Dette: {debt_ratio:.1f}% < 33%). Modèle viable mais plus cyclique. Droit au lissage limité à la MM200 Hebdomadaire (Tranches 40% / 35% / 25%).",
             "max_scaling_level": "MM200 Hebdomadaire",
             "atr_multiplier": 2.5,
+            "tranche_weights": (0.40, 0.35, 0.25),
         }
 
     return {
@@ -151,7 +155,27 @@ def evaluate_fundamental_grade(sharia_data, fund_qual, info):
         "justification": "Fondamentaux insuffisants pour autoriser le lissage (FCF incertain ou données financières incomplètes).",
         "max_scaling_level": "AUCUN",
         "atr_multiplier": 0,
+        "tranche_weights": (0.0, 0.0, 0.0),
     }
+
+
+def get_tranche_weights_for_grade(grade_info_or_str):
+    """
+    Retourne les poids (w1, w2, w3) selon le Grade Fondamental (Option 2) :
+      - Grade AAA (Forteresse)          -> (0.35, 0.35, 0.30) : Équilibré & réserve capitulation
+      - Grade BBB (Standard Qualitatif) -> (0.40, 0.35, 0.25) : Focus rebond T1-T2, risque réduit en T3
+    """
+    if isinstance(grade_info_or_str, dict):
+        weights = grade_info_or_str.get("tranche_weights")
+        if weights and len(weights) == 3 and sum(weights) > 0:
+            return float(weights[0]), float(weights[1]), float(weights[2])
+        grade_str = str(grade_info_or_str.get("grade", "BBB"))
+    else:
+        grade_str = str(grade_info_or_str or "BBB")
+
+    if grade_str.upper().startswith("AAA"):
+        return 0.35, 0.35, 0.30
+    return 0.40, 0.35, 0.25
 
 
 def compute_sniper_scale_plan(
@@ -163,11 +187,13 @@ def compute_sniper_scale_plan(
     currency="EUR",
 ):
     """
-    Calcule le plan d'entrée fractionnée en 3 Tranches (Scale In) :
-      - Tranche 1 (Sniper - 25%) : Achat immédiat au setup court terme
-      - Tranche 2 (Structure - 35%) : MM200 Daily / Fib 50% / 2 ATR Daily
-      - Tranche 3 (Capitulation - 40%) : MM200 Hebdo / Fib 61.8% / RSI Hebdo < 30
-      - PRU Cible Estimé (pondéré)
+    Calcule le plan d'entrée fractionnée en 3 Tranches (Scale In Dynamique par Grade) :
+      - Grade AAA : T1 (35%) / T2 (35%) / T3 (30%)
+      - Grade BBB : T1 (40%) / T2 (35%) / T3 (25%)
+      - Tranche 1 (Sniper) : Achat immédiat au setup court terme
+      - Tranche 2 (Structure) : MM200 Daily / Fib 50% / 2 ATR Daily
+      - Tranche 3 (Capitulation) : MM200 Hebdo / Fib 61.8% / RSI Hebdo < 30
+      - PRU Cible Estimé (moyenne harmonique pondérée exacte)
       - Stop-Loss Macro (X ATR Hebdo sous T3 ou MM200 Mensuelle)
       - Dynamic TP : T1 seule -> MM20 Daily / VWAP ; T2/T3 -> PRU + 3%
     """
@@ -228,34 +254,56 @@ def compute_sniper_scale_plan(
     if p_t3 >= p_t2 * 0.99:
         p_t3 = round(p_t2 * 0.93, 2)
 
-    # 4. PRU Estimé si les 3 tranches sont exécutées (pondération 25% / 35% / 40%)
-    w1, w2, w3 = 0.25, 0.35, 0.40
-    pru_cible_estime = round((w1 * p_t1) + (w2 * p_t2) + (w3 * p_t3), 2)
+    # 4. PRU Estimé si les 3 tranches sont exécutées (Pondération dynamique AAA: 35/35/30 vs BBB: 40/35/25)
+    w1, w2, w3 = get_tranche_weights_for_grade(grade_info)
+    denom_harm = (w1 / p_t1 if p_t1 > 0 else 0) + (w2 / p_t2 if p_t2 > 0 else 0) + (w3 / p_t3 if p_t3 > 0 else 0)
+    pru_cible_estime = round(1.0 / denom_harm, 2) if denom_harm > 0 else round((w1 * p_t1) + (w2 * p_t2) + (w3 * p_t3), 2)
 
-    # 5. Stop-Loss Macro (X ATR Hebdo sous T3 ou sous MM200 Mensuelle)
+    # 5. Stop-Loss Macro :
+    # On limite la distance du SL à (atr_mult * ATR Hebdo) à partir de la Tranche 1 (p_t1),
+    # à condition que ce SL reste strictement inférieur à T3 (et T2).
+    # Si T3 est plus profonde que (p_t1 - atr_mult * ATR Hebdo), on conserve le repli sous T3.
     atr_mult = grade_info.get("atr_multiplier", 3.0)
     if atr_mult <= 0:
         atr_mult = 2.5
 
     sl_distance = round(atr_mult * atr_weekly, 2)
-    raw_macro_sl = p_t3 - sl_distance
-    if grade_info.get("grade", "").startswith("AAA") and mm200_monthly > 0:
-        macro_sl = round(min(raw_macro_sl, mm200_monthly * 0.98), 2)
+    sl_from_t1 = round(p_t1 - sl_distance, 2)
+
+    if sl_from_t1 > 0 and sl_from_t1 < p_t3 and p_t3 < p_t2:
+        macro_sl = sl_from_t1
     else:
-        macro_sl = round(raw_macro_sl, 2)
+        raw_macro_sl = p_t3 - sl_distance
+        if grade_info.get("grade", "").startswith("AAA") and mm200_monthly > 0:
+            macro_sl = round(min(raw_macro_sl, mm200_monthly * 0.98), 2)
+        else:
+            macro_sl = round(raw_macro_sl, 2)
 
     if macro_sl <= 0:
         macro_sl = round(p_t3 * 0.75, 2)
 
-    # 6. Take Profit Dynamique
-    # Scénario nominal (T1 seule) :
-    # - TP1 Tactique (50% de la position) : Cible court terme 1R / +1.50% (identique à l'Agent 1)
+    # 6. Take Profit Dynamique (TP1 / TP2 +3% / TP3 MM20)
+    # Scénario nominal :
+    # - TP1 Tactique (50% de la position) : Cible court terme 1R / +1.50% (Stop remonté au Break-Even)
     tp1_tactical = round(p_t1 * 1.015, 2)
     dist_tp1_pct = 1.5
 
-    # - TP2 Final (50% du solde) : Cible MM20 Daily / VWAP (ou minimum +2.5%)
-    tp_nominal = round(max(p_t1 * 1.025, mm20_daily), 2)
-    dist_tp_nominal_pct = round(((tp_nominal - p_t1) / p_t1) * 100, 2)
+    # - Cible théorique de retour à la moyenne : max(p_t1 * 1.025, mm20_daily)
+    raw_mm20_target = round(max(p_t1 * 1.025, mm20_daily), 2)
+    tp2_3pct = round(p_t1 * 1.03, 2)
+
+    # Si la MM20 dépasse +3%, on active un palier intermédiaire à +3% (vente de 50% du reste = 25% initial)
+    # et le solde (25% restants) vise le TP3 sur max(p_t1 * 1.025, mm20_daily)
+    if raw_mm20_target > tp2_3pct:
+        tp_nominal = tp2_3pct
+        tp3_mm20 = raw_mm20_target
+        dist_tp_nominal_pct = 3.0
+        dist_tp3_pct = round(((tp3_mm20 - p_t1) / p_t1) * 100, 2)
+    else:
+        tp_nominal = raw_mm20_target
+        tp3_mm20 = None
+        dist_tp_nominal_pct = round(((tp_nominal - p_t1) / p_t1) * 100, 2)
+        dist_tp3_pct = None
 
     # Scénario de lissage (T2 ou T3 activées) : Sortie de soulagement à PRU + 3% (Break-Even + Alpha)
     tp_lissage = round(pru_cible_estime * 1.03, 2)
@@ -306,6 +354,9 @@ def compute_sniper_scale_plan(
         "tp2": tp_nominal,
         "tp_nominal": tp_nominal,
         "dist_tp_nominal_pct": dist_tp_nominal_pct,
+        "tp3": tp3_mm20,
+        "tp3_mm20": tp3_mm20,
+        "dist_tp3_pct": dist_tp3_pct,
         "tp_lissage": tp_lissage,
         "dist_tp_lissage_pct": dist_tp_lissage_pct,
         "mm20_daily": round(mm20_daily, 2),
@@ -450,6 +501,10 @@ def generate_sniper_scale_analysis(symbol, capital_total=None, force_refresh=Fal
 
     confluence_score = round(min(10.0, confluence_score), 1)
 
+    w1_pct = int(round(plan["w1"] * 100))
+    w2_pct = int(round(plan["w2"] * 100))
+    w3_pct = int(round(plan["w3"] * 100))
+
     # Verdict Décisionnel
     if grade_info["grade"] == "NON ÉLIGIBLE":
         verdict = "REJETÉ"
@@ -462,7 +517,7 @@ def generate_sniper_scale_analysis(symbol, capital_total=None, force_refresh=Fal
     elif confluence_score >= 5.5 and (rsi_2 < 15 or bb_perforation or rsi_14 < 40):
         verdict = "DÉPLOIEMENT T1"
         verdict_badge = "badge-success"
-        verdict_action = f"Déploiement immédiat de la Tranche 1 (Sniper 25%) à {plan['p_t1']} {sym_currency}. Placer les ordres limites de réserve pour T2 ({plan['p_t2']} {sym_currency}) et T3 ({plan['p_t3']} {sym_currency})."
+        verdict_action = f"Déploiement immédiat de la Tranche 1 (Sniper {w1_pct}%) à {plan['p_t1']} {sym_currency}. Placer les ordres limites de réserve pour T2 ({w2_pct}% @ {plan['p_t2']} {sym_currency}) et T3 ({w3_pct}% @ {plan['p_t3']} {sym_currency})."
     elif curr_price <= plan["p_t2"] * 1.02:
         verdict = "ATTENTE T2"
         verdict_badge = "badge-warning"
@@ -490,11 +545,11 @@ def generate_sniper_scale_analysis(symbol, capital_total=None, force_refresh=Fal
 *   **Signaux d'Excès (Daily) :** RSI(2) : **{rsi_2:.1f}** ({'Survente extrême < 5 ✅' if rsi_2 < 5 else 'Neutre'}), RSI(14) : **{rsi_14:.1f}**, Stochastique : **{stoch_k:.1f}** / **{stoch_d:.1f}**, Bollinger Inférieure : **{lower_bb:.2f} {sym_currency}** ({'Perforation/Réintégration validée ✅' if bb_perforation else 'Dans les bandes'})
 *   **Empreinte Institutionnelle :** Volume Climax : `[{'DÉTECTÉ (Absorption) ✅' if vol_climax else 'NORMAL'}]`, Divergence Delta : `[{'OUI ✅' if delta_divergence else 'NON'}]`, Structure : Rejet de zone basse
 
-### 4. Plan de Lissage (Scaling In Dynamique)
-*   **Tranche 1 (Sniper - 25%) :** Achat @ **{plan['p_t1']:.2f} {sym_currency}** ({plan['qty_t1']} actions | Budget : {plan['b_t1']:.2f} {sym_currency}). *Catalyseur : Momentum court terme & Mean Reversion Daily.*
-*   **Tranche 2 (Structure - 35%) :** Achat @ **{plan['p_t2']:.2f} {sym_currency}** ({plan['qty_t2']} actions | Budget : {plan['b_t2']:.2f} {sym_currency}). *Catalyseur : MM200 Daily ({plan['mm200_daily']:.2f}) / Fib 50% ({plan['fib_50']:.2f}) / 2 ATR.*
-*   **Tranche 3 (Capitulation - 40%) :** Achat @ **{plan['p_t3']:.2f} {sym_currency}** ({plan['qty_t3']} actions | Budget : {plan['b_t3']:.2f} {sym_currency}). *Catalyseur : MM200 Hebdo ({plan['mm200_weekly']:.2f}) / Fib 61.8% ({plan['fib_618']:.2f}) / Panique macro.*
-*   **PRU Cible Estimé :** **{plan['pru_cible_estime']:.2f} {sym_currency}** (Prix moyen pondéré si les 3 tranches sont exécutées)
+### 4. Plan de Lissage (Scaling In Dynamique — Profil {w1_pct}% / {w2_pct}% / {w3_pct}%)
+*   **Tranche 1 (Sniper - {w1_pct}%) :** Achat @ **{plan['p_t1']:.2f} {sym_currency}** ({plan['qty_t1']} actions | Budget : {plan['b_t1']:.2f} {sym_currency}). *Catalyseur : Momentum court terme & Mean Reversion Daily.*
+*   **Tranche 2 (Structure - {w2_pct}%) :** Achat @ **{plan['p_t2']:.2f} {sym_currency}** ({plan['qty_t2']} actions | Budget : {plan['b_t2']:.2f} {sym_currency}). *Catalyseur : MM200 Daily ({plan['mm200_daily']:.2f}) / Fib 50% ({plan['fib_50']:.2f}) / 2 ATR.*
+*   **Tranche 3 (Capitulation - {w3_pct}%) :** Achat @ **{plan['p_t3']:.2f} {sym_currency}** ({plan['qty_t3']} actions | Budget : {plan['b_t3']:.2f} {sym_currency}). *Catalyseur : MM200 Hebdo ({plan['mm200_weekly']:.2f}) / Fib 61.8% ({plan['fib_618']:.2f}) / Panique macro.*
+*   **PRU Cible Estimé :** **{plan['pru_cible_estime']:.2f} {sym_currency}** (Prix moyen pondéré harmonique si les 3 tranches sont exécutées)
 
 ### 5. Invalidation Macro & Stop-Loss de Cycle
 *   **Stop-Loss Technique :** **{plan['macro_sl']:.2f} {sym_currency}** (Placé sous la Tranche 3 et la structure hebdomadaire)

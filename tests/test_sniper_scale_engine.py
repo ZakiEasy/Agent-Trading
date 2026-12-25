@@ -95,9 +95,26 @@ class TestSniperScaleEngine(unittest.TestCase):
             currency="EUR",
         )
 
-        # Tranche 1
+        # Tranche 1 (AAA -> 35% / 35% / 30%)
         self.assertEqual(plan["p_t1"], 120.0)
-        self.assertGreater(plan["b_t1"], 0)
+        self.assertEqual((plan["w1"], plan["w2"], plan["w3"]), (0.35, 0.35, 0.30))
+        self.assertEqual(plan["b_t1"], 700.0)
+        self.assertEqual(plan["b_t2"], 700.0)
+        self.assertEqual(plan["b_t3"], 600.0)
+
+        # Test BBB weights (40% / 35% / 25%)
+        plan_bbb = compute_sniper_scale_plan(
+            curr_price=120.0,
+            df_daily=df_daily,
+            df_weekly=df_weekly,
+            grade_info={"grade": "BBB (Standard Qualitatif)", "atr_multiplier": 2.5},
+            total_capital=10000.0,
+            currency="EUR",
+        )
+        self.assertEqual((plan_bbb["w1"], plan_bbb["w2"], plan_bbb["w3"]), (0.40, 0.35, 0.25))
+        self.assertEqual(plan_bbb["b_t1"], 800.0)
+        self.assertEqual(plan_bbb["b_t2"], 700.0)
+        self.assertEqual(plan_bbb["b_t3"], 500.0)
 
         # Tranche 2 < Tranche 1
         self.assertLess(plan["p_t2"], plan["p_t1"])

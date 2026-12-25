@@ -1054,10 +1054,12 @@
             justify-content: space-around;
             align-items: center;
             box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.6);
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
         }
 
         .mobile-nav-item {
-            flex: 1;
+            flex: 1 0 56px;
             display: flex;
             flex-direction: column;
             align-items: center;
@@ -1071,6 +1073,22 @@
             transition: all 0.2s ease;
             -webkit-tap-highlight-color: transparent;
             touch-action: manipulation;
+            text-decoration: none;
+        }
+
+        .mobile-alpaca-header-btn {
+            display: none;
+            align-items: center;
+            gap: 0.35rem;
+            padding: 0.38rem 0.7rem;
+            border-radius: 0.55rem;
+            background: rgba(34, 197, 94, 0.14);
+            border: 1px solid rgba(34, 197, 94, 0.45);
+            color: #4ade80;
+            font-size: 0.78rem;
+            font-weight: 700;
+            text-decoration: none;
+            white-space: nowrap;
         }
 
         .mobile-nav-item.active {
@@ -1333,8 +1351,13 @@
                 display: none !important;
             }
 
+            .mobile-alpaca-header-btn {
+                display: inline-flex !important;
+            }
+
             .mobile-bottom-nav {
                 display: flex !important;
+                justify-content: flex-start !important;
             }
 
             .container {
@@ -1454,12 +1477,18 @@
                 <p>Top-Down Macro, Achat par Valeur, Monitoring VPS & Audit</p>
             </div>
         </div>
+        <a href="/alpaca-live" class="mobile-alpaca-header-btn" title="Agent 4 : Alpaca Live Trading Réel">
+            <span>🟢</span> Alpaca Live <span style="background:#16a34a; color:#fff; font-size:0.62rem; padding:0.08rem 0.32rem; border-radius:4px;">RÉEL</span>
+        </a>
         <nav>
             <a href="?tab=dashboard" class="nav-btn active" data-tab="dashboard" onclick="handleNavClick(event, 'dashboard')" title="Scanner & Marché (Clic droit ou milieu pour ouvrir dans un nouvel onglet)">
                 <span>📊</span> Scanner & Marché
             </a>
             <a href="?tab=paper" class="nav-btn" data-tab="paper" onclick="handleNavClick(event, 'paper')" title="Paper Trading (Simulation 24/7)">
                 <span>🪂</span> Paper Trading
+            </a>
+            <a href="/alpaca-live" class="nav-btn" target="_blank" title="Agent 4 : Alpaca Live Trading Réel (Argent Réel)" style="border-color: rgba(34, 197, 94, 0.4); background: rgba(34, 197, 94, 0.08);">
+                <span>🟢</span> Alpaca Live <span class="badge badge-success" style="font-size:0.65rem; padding:0.1rem 0.35rem; margin-left:0.3rem; background: #16a34a;">RÉEL</span>
             </a>
             <a href="?tab=screener" class="nav-btn" data-tab="screener" onclick="handleNavClick(event, 'screener')" title="Recherche & Screener 10Y (Clic droit ou milieu pour ouvrir dans un nouvel onglet)">
                 <span>🔍</span> Recherche & Screener 10Y
@@ -2211,34 +2240,282 @@
             </div>
         </div>
 
+        <!-- TAB : MONITORING, MÉTEO & AUDIT QUOTIDIEN -->
+        <!-- ================================================================= -->
         <div id="monitoring-tab" class="tab-content">
-            <div class="card">
-                <div class="card-header">
-                    <div>
-                        <h2 class="card-title">🖥️ Monitoring & Audit Compliance</h2>
-                        <p class="card-subtitle">État de santé du système et vérification du respect des règles de l'audit.</p>
+            
+            <!-- Top Controls Toolbar -->
+            <div class="glass-card" style="margin-bottom: 1.5rem; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem; padding: 1.25rem 1.5rem;">
+                <div>
+                    <h2 style="font-size: 1.35rem; font-weight: 700; margin: 0; font-family: 'Outfit', sans-serif; display: flex; align-items: center; gap: 0.6rem;">
+                        <span>🖥️</span> Tableau de Bord Monitoring &amp; Audit Quotidien
+                    </h2>
+                    <p style="margin: 0.25rem 0 0; color: var(--text-muted); font-size: 0.875rem;">
+                        Santé infrastructure BDD (Retry 4x incrémental), Météo Macro 5 Piliers &amp; Audit journalier (Purge auto &gt; 60j ou saturation &ge; 70%).
+                    </p>
+                </div>
+                <div style="display: flex; gap: 0.75rem; flex-wrap: wrap;">
+                    <button class="btn btn-secondary" onclick="loadMonitoringData()" style="display: flex; align-items: center; gap: 0.5rem;">
+                        <span id="btn-refresh-icon">🔄</span> Rafraîchir
+                    </button>
+                    <button class="btn btn-primary" onclick="triggerDailyAudit()" style="display: flex; align-items: center; gap: 0.5rem; background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);">
+                        <span>⚡</span> Lancer l'Audit Quotidien
+                    </button>
+                </div>
+            </div>
+
+            <!-- System Metrics KPI Cards Grid -->
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1.25rem; margin-bottom: 1.5rem;">
+                
+                <!-- Card 1: Base de Données & Retry -->
+                <div class="glass-card" style="padding: 1.25rem; position: relative; overflow: hidden; border-left: 4px solid #10b981;">
+                    <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.75rem;">
+                        <div>
+                            <span style="font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); font-weight: 600;">Base de Données</span>
+                            <div style="font-size: 1.15rem; font-weight: 700; color: var(--text-primary); margin-top: 0.25rem;">PostgreSQL</div>
+                        </div>
+                        <span id="mon-db-status-badge" class="badge badge-success" style="font-size: 0.75rem;">Connecté 🟢</span>
+                    </div>
+                    <div style="display: flex; flex-direction: column; gap: 0.4rem; font-size: 0.85rem;">
+                        <div style="display: flex; justify-content: space-between;">
+                            <span style="color: var(--text-muted);">Latence de ping :</span>
+                            <strong id="mon-db-latency" style="color: #10b981;">-- ms</strong>
+                        </div>
+                        <div style="display: flex; justify-content: space-between;">
+                            <span style="color: var(--text-muted);">Connexions actives :</span>
+                            <strong id="mon-db-conns">-- / 20</strong>
+                        </div>
+                        <div style="display: flex; justify-content: space-between;">
+                            <span style="color: var(--text-muted);">Protocole de résilience :</span>
+                            <span class="badge" style="background: rgba(16, 185, 129, 0.15); color: #10b981; font-size: 0.72rem;">Retry 4x Exp.</span>
+                        </div>
                     </div>
                 </div>
-                <div class="card-body">
-                    <button class="btn btn-primary" onclick="loadMonitoringData()" style="margin-bottom: 1rem;">Rafraîchir les métriques</button>
-                    
-                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1rem;">
-                        <div class="glass-card">
-                            <h3>Santé Système</h3>
-                            <pre id="monitoring-health" style="background: rgba(0,0,0,0.5); padding: 1rem; color: #10b981; min-height: 100px; overflow: auto; border-radius: 8px;">Chargement...</pre>
+
+                <!-- Card 2: Robot Trading Worker -->
+                <div class="glass-card" style="padding: 1.25rem; position: relative; overflow: hidden; border-left: 4px solid #3b82f6;">
+                    <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.75rem;">
+                        <div>
+                            <span style="font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); font-weight: 600;">Robot Worker</span>
+                            <div style="font-size: 1.15rem; font-weight: 700; color: var(--text-primary); margin-top: 0.25rem;">Heartbeat &amp; Loop</div>
                         </div>
-                        <div class="glass-card">
-                            <h3>Audit Compliance (/plan-eng-review)</h3>
-                            <div id="monitoring-compliance" style="min-height: 100px;">Chargement...</div>
+                        <span id="mon-robot-status-badge" class="badge badge-info" style="font-size: 0.75rem;">Vérification...</span>
+                    </div>
+                    <div style="display: flex; flex-direction: column; gap: 0.4rem; font-size: 0.85rem;">
+                        <div style="display: flex; justify-content: space-between;">
+                            <span style="color: var(--text-muted);">Dernier heartbeat :</span>
+                            <strong id="mon-robot-heartbeat">--</strong>
+                        </div>
+                        <div style="display: flex; justify-content: space-between;">
+                            <span style="color: var(--text-muted);">Statut marché :</span>
+                            <strong id="mon-robot-market">--</strong>
+                        </div>
+                        <div style="display: flex; justify-content: space-between;">
+                            <span style="color: var(--text-muted);">Positions actives :</span>
+                            <strong id="mon-robot-positions">--</strong>
                         </div>
                     </div>
-                    
-                    <div class="glass-card">
-                        <h3>Derniers Logs Système</h3>
-                        <pre id="monitoring-logs" style="background: rgba(0,0,0,0.8); padding: 1rem; color: #a3e635; min-height: 300px; max-height: 400px; overflow-y: auto; font-family: monospace; border-radius: 8px; font-size: 0.85rem;">Chargement...</pre>
+                </div>
+
+                <!-- Card 3: Broker Alpaca -->
+                <div class="glass-card" style="padding: 1.25rem; position: relative; overflow: hidden; border-left: 4px solid #f59e0b;">
+                    <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.75rem;">
+                        <div>
+                            <span style="font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); font-weight: 600;">Agent 3 (Alpaca)</span>
+                            <div style="font-size: 1.15rem; font-weight: 700; color: var(--text-primary); margin-top: 0.25rem;">Paper Trading</div>
+                        </div>
+                        <span id="mon-alpaca-status-badge" class="badge badge-warning" style="font-size: 0.75rem;">API Check...</span>
+                    </div>
+                    <div style="display: flex; flex-direction: column; gap: 0.4rem; font-size: 0.85rem;">
+                        <div style="display: flex; justify-content: space-between;">
+                            <span style="color: var(--text-muted);">Equity du compte :</span>
+                            <strong id="mon-alpaca-equity" style="color: #f59e0b;">$--</strong>
+                        </div>
+                        <div style="display: flex; justify-content: space-between;">
+                            <span style="color: var(--text-muted);">Pouvoir d'achat :</span>
+                            <strong id="mon-alpaca-bp">$--</strong>
+                        </div>
+                        <div style="display: flex; justify-content: space-between;">
+                            <span style="color: var(--text-muted);">Latence API :</span>
+                            <strong id="mon-alpaca-latency">-- ms</strong>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Card 4: VPS & Disque (Purge 70%) -->
+                <div class="glass-card" style="padding: 1.25rem; position: relative; overflow: hidden; border-left: 4px solid #8b5cf6;" id="mon-disk-card">
+                    <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.75rem;">
+                        <div>
+                            <span style="font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); font-weight: 600;">Serveur VPS &amp; Disque</span>
+                            <div style="font-size: 1.15rem; font-weight: 700; color: var(--text-primary); margin-top: 0.25rem;">Ressources &amp; Quotas</div>
+                        </div>
+                        <span id="mon-disk-status-badge" class="badge badge-success" style="font-size: 0.75rem;">Disque Sain (&lt;70%)</span>
+                    </div>
+                    <div style="display: flex; flex-direction: column; gap: 0.4rem; font-size: 0.85rem;">
+                        <div style="display: flex; justify-content: space-between;">
+                            <span style="color: var(--text-muted);">Charge CPU :</span>
+                            <strong id="mon-sys-cpu">-- %</strong>
+                        </div>
+                        <div style="display: flex; justify-content: space-between;">
+                            <span style="color: var(--text-muted);">Mémoire RAM :</span>
+                            <strong id="mon-sys-ram">-- %</strong>
+                        </div>
+                        <div style="display: flex; justify-content: space-between; align-items: center;">
+                            <span style="color: var(--text-muted);">Disque utilisé :</span>
+                            <strong id="mon-sys-disk">-- % (-- GB libres)</strong>
+                        </div>
+                        <!-- Progress bar -->
+                        <div style="width: 100%; height: 6px; background: rgba(255,255,255,0.1); border-radius: 3px; overflow: hidden; margin-top: 2px;">
+                            <div id="mon-disk-progress" style="width: 0%; height: 100%; background: #10b981; transition: width 0.4s ease;"></div>
+                        </div>
                     </div>
                 </div>
             </div>
+
+            <!-- Two Columns: Météo Macro (5 Piliers) & Audit du Jour -->
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(450px, 1fr)); gap: 1.5rem; margin-bottom: 1.5rem;">
+                
+                <!-- Column 1: Météo Macro 5 Piliers -->
+                <div class="glass-card" style="padding: 1.5rem; display: flex; flex-direction: column; justify-content: space-between;">
+                    <div>
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; border-bottom: 1px solid var(--card-border); padding-bottom: 0.75rem;">
+                            <h3 style="margin: 0; font-size: 1.1rem; font-weight: 700; display: flex; align-items: center; gap: 0.5rem;">
+                                <span>🌤️</span> Météo Macro des Marchés (Baromètre 5 Piliers)
+                            </h3>
+                            <span id="weather-regime-badge" class="badge" style="font-size: 0.85rem; padding: 0.35rem 0.75rem;">Chargement...</span>
+                        </div>
+                        
+                        <p id="weather-desc" style="color: var(--text-muted); font-size: 0.875rem; margin-bottom: 1.25rem;">
+                            Évaluation en temps réel du régime macro-économique pour adapter l'exposition et la taille de position.
+                        </p>
+
+                        <!-- 5 Pillars Grid -->
+                        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 0.75rem; margin-bottom: 1.25rem;" id="weather-pillars-grid">
+                            <div class="glass-card" style="padding: 0.75rem; text-align: center; background: rgba(255,255,255,0.02);">
+                                <div style="font-size: 0.75rem; color: var(--text-muted);">VIX (Volatilité)</div>
+                                <div id="weather-vix" style="font-size: 1.1rem; font-weight: 700; margin-top: 0.2rem;">--</div>
+                            </div>
+                            <div class="glass-card" style="padding: 0.75rem; text-align: center; background: rgba(255,255,255,0.02);">
+                                <div style="font-size: 0.75rem; color: var(--text-muted);">S&amp;P 500 / SMA200</div>
+                                <div id="weather-spy" style="font-size: 1.1rem; font-weight: 700; margin-top: 0.2rem;">--</div>
+                            </div>
+                            <div class="glass-card" style="padding: 0.75rem; text-align: center; background: rgba(255,255,255,0.02);">
+                                <div style="font-size: 0.75rem; color: var(--text-muted);">WTI Brut</div>
+                                <div id="weather-wti" style="font-size: 1.1rem; font-weight: 700; margin-top: 0.2rem;">--</div>
+                            </div>
+                            <div class="glass-card" style="padding: 0.75rem; text-align: center; background: rgba(255,255,255,0.02);">
+                                <div style="font-size: 0.75rem; color: var(--text-muted);">DXY Dollar</div>
+                                <div id="weather-dxy" style="font-size: 1.1rem; font-weight: 700; margin-top: 0.2rem;">--</div>
+                            </div>
+                            <div class="glass-card" style="padding: 0.75rem; text-align: center; background: rgba(255,255,255,0.02);">
+                                <div style="font-size: 0.75rem; color: var(--text-muted);">XLY / XLP Ratio</div>
+                                <div id="weather-ratio" style="font-size: 1.1rem; font-weight: 700; margin-top: 0.2rem;">--</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="weather-advice-box" style="padding: 0.85rem 1rem; border-radius: 8px; background: rgba(59, 130, 246, 0.1); border-left: 4px solid #3b82f6; font-size: 0.85rem;">
+                        <strong>Consigne Tactique :</strong> <span id="weather-advice">Chargement des données macro...</span>
+                    </div>
+                </div>
+
+                <!-- Column 2: Audit Quotidien des Trades -->
+                <div class="glass-card" style="padding: 1.5rem; display: flex; flex-direction: column; justify-content: space-between;">
+                    <div>
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; border-bottom: 1px solid var(--card-border); padding-bottom: 0.75rem;">
+                            <h3 style="margin: 0; font-size: 1.1rem; font-weight: 700; display: flex; align-items: center; gap: 0.5rem;">
+                                <span>📋</span> Audit Quotidien des Trades Lancés
+                            </h3>
+                            <span id="audit-date-badge" class="badge badge-primary" style="font-size: 0.8rem;">Date : --</span>
+                        </div>
+
+                        <!-- Stats du dernier audit -->
+                        <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.75rem; margin-bottom: 1.25rem;">
+                            <div class="glass-card" style="padding: 0.75rem; text-align: center; background: rgba(255,255,255,0.02);">
+                                <div style="font-size: 0.75rem; color: var(--text-muted);">Trades du Jour</div>
+                                <div id="audit-trades-count" style="font-size: 1.25rem; font-weight: 700; color: var(--text-primary); margin-top: 0.2rem;">--</div>
+                                <div id="audit-agents-breakdown" style="font-size: 0.7rem; color: var(--text-muted); margin-top: 2px;">--</div>
+                            </div>
+                            <div class="glass-card" style="padding: 0.75rem; text-align: center; background: rgba(255,255,255,0.02);">
+                                <div style="font-size: 0.75rem; color: var(--text-muted);">PnL Réalisé Jour</div>
+                                <div id="audit-pnl-day" style="font-size: 1.25rem; font-weight: 700; margin-top: 0.2rem;">--</div>
+                                <div id="audit-winrate" style="font-size: 0.7rem; color: var(--text-muted); margin-top: 2px;">Win Rate : --%</div>
+                            </div>
+                            <div class="glass-card" style="padding: 0.75rem; text-align: center; background: rgba(255,255,255,0.02);">
+                                <div style="font-size: 0.75rem; color: var(--text-muted);">Règle R-Max (&le; 1%)</div>
+                                <div id="audit-rmax-status" style="font-size: 1.1rem; font-weight: 700; margin-top: 0.2rem;">--</div>
+                                <div style="font-size: 0.7rem; color: #10b981; margin-top: 2px;">Contrôle Strict</div>
+                            </div>
+                        </div>
+
+                        <div id="audit-summary-text" style="font-size: 0.85rem; color: var(--text-muted); line-height: 1.5; margin-bottom: 1rem; background: rgba(0,0,0,0.25); padding: 0.85rem; border-radius: 8px;">
+                            Chargement du résumé de l'audit...
+                        </div>
+                    </div>
+
+                    <div style="display: flex; gap: 0.75rem; justify-content: flex-end;">
+                        <button class="btn btn-secondary" onclick="viewAuditDetails(currentAuditDate)" style="font-size: 0.85rem; display: flex; align-items: center; gap: 0.4rem;">
+                            <span>👁️</span> Voir le Rapport Complet
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Audits History Archive & Auto-Purge Policy -->
+            <div class="glass-card" style="margin-bottom: 1.5rem; padding: 1.5rem;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; flex-wrap: wrap; gap: 0.5rem;">
+                    <div>
+                        <h3 style="margin: 0; font-size: 1.1rem; font-weight: 700; display: flex; align-items: center; gap: 0.5rem;">
+                            <span>🗄️</span> Historique des Audits Archivés sur le Serveur
+                        </h3>
+                        <p style="margin: 0.25rem 0 0; color: var(--text-muted); font-size: 0.8rem;">
+                            Stockage persistant sous <code style="color: #60a5fa;">data/audits/</code>. Purge automatique des rapports &gt; 60 jours ou dès saturation du disque (&ge; 70%).
+                        </p>
+                    </div>
+                    <span id="audit-purge-info-badge" class="badge badge-info" style="font-size: 0.75rem;">Politique active : 60 jours / Seuil 70%</span>
+                </div>
+
+                <div class="table-container" style="margin: 0; max-height: 300px; overflow-y: auto;">
+                    <table style="width: 100%; border-collapse: collapse; text-align: left; font-size: 0.85rem;">
+                        <thead>
+                            <tr style="border-bottom: 1px solid var(--card-border); color: var(--text-muted);">
+                                <th style="padding: 0.65rem 1rem;">Date de l'Audit</th>
+                                <th style="padding: 0.65rem 1rem;">Fichier</th>
+                                <th style="padding: 0.65rem 1rem;">Trades Lancés</th>
+                                <th style="padding: 0.65rem 1rem;">PnL Jour</th>
+                                <th style="padding: 0.65rem 1rem;">Régime Macro</th>
+                                <th style="padding: 0.65rem 1rem;">R-Max</th>
+                                <th style="padding: 0.65rem 1rem;">Taille</th>
+                                <th style="padding: 0.65rem 1rem; text-align: right;">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="audits-history-tbody">
+                            <tr>
+                                <td colspan="8" style="text-align: center; padding: 1.5rem; color: var(--text-muted);">Chargement de l'historique des audits...</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Diagnostics & System Logs -->
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem;">
+                <div class="glass-card" style="padding: 1.25rem;">
+                    <h3 style="font-size: 1rem; font-weight: 700; margin-bottom: 0.75rem; display: flex; align-items: center; gap: 0.5rem;">
+                        <span>🛡️</span> Règles d'Ingénierie &amp; Compliance (/plan-eng-review)
+                    </h3>
+                    <div id="monitoring-compliance" style="min-height: 200px; max-height: 320px; overflow-y: auto;">
+                        Chargement des règles...
+                    </div>
+                </div>
+                <div class="glass-card" style="padding: 1.25rem;">
+                    <h3 style="font-size: 1rem; font-weight: 700; margin-bottom: 0.75rem; display: flex; align-items: center; gap: 0.5rem;">
+                        <span>📜</span> Console des Logs Serveur en Direct
+                    </h3>
+                    <pre id="monitoring-logs" style="background: rgba(0,0,0,0.7); padding: 0.85rem; color: #a3e635; min-height: 200px; max-height: 320px; overflow-y: auto; font-family: monospace; border-radius: 8px; font-size: 0.78rem; margin: 0;">Chargement des logs...</pre>
+                </div>
+            </div>
+
         </div>
         
         <!-- TAB : POSITIONS EN COURS (LIVE TRACKING) -->
@@ -3124,7 +3401,7 @@
                         <span class="badge" style="background: rgba(245, 158, 11, 0.2); color: #fbbf24; border: 1px solid #f59e0b;" id="duel-scale-badge">Nouveau Paradigme</span>
                     </div>
                     <p style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 0.85rem;">
-                        Lissage fractionné 3 Tranches (25%/35%/40%), Stop Macro 2-5 ATR Hebdo, Sortie Soulagement PRU+3%.
+                        Lissage dynamique 3 Tranches par Grade (AAA: 35/35/30% • BBB: 40/35/25%), Stop Macro 2-5 ATR Hebdo, Sortie Soulagement PRU+3%.
                     </p>
                     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; margin-bottom: 0.75rem; background: rgba(255,255,255,0.02); padding: 0.65rem; border-radius: 8px;">
                         <div>
@@ -4727,6 +5004,32 @@
 
             <div class="modal-footer" style="background: rgba(15, 23, 42, 0.98); justify-content: flex-end;">
                 <button class="btn btn-secondary" onclick="closeTickerAuditModal()">Fermer</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL : DÉTAIL AUDIT QUOTIDIEN (STOCKAGE SERVEUR) -->
+    <!-- ===================================================================== -->
+    <div class="modal-overlay" id="audit-detail-modal" style="z-index: 2200 !important;">
+        <div class="modal-box" style="max-width: 860px; max-height: 88vh; display: flex; flex-direction: column;">
+            <div class="modal-header" style="background: rgba(15, 23, 42, 0.98); border-bottom: 1px solid var(--card-border);">
+                <div style="display: flex; align-items: center; gap: 0.6rem;">
+                    <h3 id="modal-audit-title" style="font-size: 1.15rem; font-weight: 700; font-family: 'Outfit', sans-serif; margin: 0;">
+                        📋 Rapport d'Audit Quotidien
+                    </h3>
+                    <span id="modal-audit-badge" class="badge badge-primary">--</span>
+                </div>
+                <button class="modal-close" onclick="closeAuditDetailModal()">&times;</button>
+            </div>
+            <div class="modal-body" style="overflow-y: auto; flex: 1; padding: 1.5rem;">
+                <div id="modal-audit-content" style="font-size: 0.9rem; line-height: 1.6; color: var(--text-primary);">
+                    Chargement du rapport...
+                </div>
+            </div>
+            <div class="modal-footer" style="background: rgba(15, 23, 42, 0.98); justify-content: space-between;">
+                <span id="modal-audit-fileinfo" style="font-size: 0.8rem; color: var(--text-muted);">Stocké sous data/audits/ (Purge &gt; 60j ou saturation &ge; 70%)</span>
+                <button class="btn btn-secondary" onclick="closeAuditDetailModal()">Fermer</button>
             </div>
         </div>
     </div>
@@ -10945,44 +11248,437 @@ Swing : ${data.jev.swing_prob}% favorable`);
                 tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; color:var(--danger);">Erreur de connexion : ${err.message}</td></tr>`;
             }
         }
-        async function loadMonitoringData() {
-            try {
-                // Fetch Health
-                document.getElementById('monitoring-health').innerText = "Chargement...";
-                const healthRes = await fetch('/api/monitoring/health');
-                const healthData = await healthRes.json();
-                document.getElementById('monitoring-health').innerText = JSON.stringify(healthData.db, null, 2) + "\n" + JSON.stringify(healthData.metrics, null, 2);
+        let currentAuditDate = null;
 
-                // Fetch Compliance
-                document.getElementById('monitoring-compliance').innerHTML = "Chargement...";
-                const compRes = await fetch('/api/monitoring/compliance');
-                const compData = await compRes.json();
-                if(compData.status === 'success') {
-                    let html = '<ul style="list-style:none; padding:0; margin:0;">';
-                    compData.data.forEach(item => {
-                        const color = item.status === 'pass' ? '#10b981' : (item.status === 'error' ? '#f59e0b' : '#ef4444');
-                        const icon = item.status === 'pass' ? '✅' : '❌';
-                        html += `<li style="margin-bottom:0.5rem; padding: 0.5rem; background: rgba(255,255,255,0.02); border-left: 4px solid ${color};">
-                                    <strong>${icon} ${item.rule}</strong><br>
-                                    <span style="font-size:0.85em; color:var(--text-muted);">${item.details}</span>
-                                 </li>`;
-                    });
-                    html += '</ul>';
-                    document.getElementById('monitoring-compliance').innerHTML = html;
-                } else {
-                    document.getElementById('monitoring-compliance').innerText = "Erreur: " + compData.message;
+        async function loadMonitoringData() {
+            const refreshIcon = document.getElementById('btn-refresh-icon');
+            if (refreshIcon) refreshIcon.style.animation = 'spin 1s linear infinite';
+
+            try {
+                // 1. Fetch live system status (DB, Robot, Alpaca, System, Latest Audit)
+                const statusRes = await fetch('/api/monitoring/status');
+                const statusData = await statusRes.json();
+
+                if (statusData && statusData.status === 'success') {
+                    // --- DB Health ---
+                    const db = statusData.db || {};
+                    const dbBadge = document.getElementById('mon-db-status-badge');
+                    if (dbBadge) {
+                        if (db.status === 'healthy') {
+                            dbBadge.className = 'badge badge-success';
+                            dbBadge.textContent = 'Connecté 🟢';
+                        } else {
+                            dbBadge.className = 'badge badge-danger';
+                            dbBadge.textContent = 'Erreur 🔴';
+                        }
+                    }
+                    const dbLatency = document.getElementById('mon-db-latency');
+                    if (dbLatency) dbLatency.textContent = (db.latency_ms !== null && db.latency_ms !== undefined) ? `${db.latency_ms} ms` : '-- ms';
+                    const dbConns = document.getElementById('mon-db-conns');
+                    if (dbConns) dbConns.textContent = `${db.active_connections || 1} / ${db.max_connections || 20}`;
+
+                    // --- Robot Worker ---
+                    const robot = statusData.robot || {};
+                    const robotBadge = document.getElementById('mon-robot-status-badge');
+                    if (robotBadge) {
+                        if (robot.status === 'active') {
+                            robotBadge.className = 'badge badge-success';
+                            robotBadge.textContent = 'Actif 🟢';
+                        } else {
+                            robotBadge.className = 'badge badge-warning';
+                            robotBadge.textContent = 'Inactif ⚪';
+                        }
+                    }
+                    const robotHeartbeat = document.getElementById('mon-robot-heartbeat');
+                    if (robotHeartbeat) {
+                        if (robot.seconds_since_heartbeat !== null && robot.seconds_since_heartbeat !== undefined) {
+                            robotHeartbeat.textContent = `Il y a ${Math.round(robot.seconds_since_heartbeat)}s`;
+                        } else {
+                            robotHeartbeat.textContent = robot.last_heartbeat ? robot.last_heartbeat.split('T')[1]?.slice(0, 8) : 'N/A';
+                        }
+                    }
+                    const robotMarket = document.getElementById('mon-robot-market');
+                    if (robotMarket) robotMarket.textContent = robot.market_open ? '🟢 Ouvert' : '⚪ Fermé';
+                    const robotPos = document.getElementById('mon-robot-positions');
+                    if (robotPos) robotPos.textContent = `${robot.active_positions_count || 0} active(s)`;
+
+                    // --- Broker Alpaca ---
+                    const alpaca = statusData.alpaca || {};
+                    const alpacaBadge = document.getElementById('mon-alpaca-status-badge');
+                    if (alpacaBadge) {
+                        if (alpaca.status === 'connected') {
+                            alpacaBadge.className = 'badge badge-success';
+                            alpacaBadge.textContent = 'Connecté 🟢';
+                        } else {
+                            alpacaBadge.className = 'badge badge-warning';
+                            alpacaBadge.textContent = 'Hors ligne ⚠️';
+                        }
+                    }
+                    const alpacaEquity = document.getElementById('mon-alpaca-equity');
+                    if (alpacaEquity) alpacaEquity.textContent = `$${(alpaca.equity || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+                    const alpacaBp = document.getElementById('mon-alpaca-bp');
+                    if (alpacaBp) alpacaBp.textContent = `$${(alpaca.buying_power || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+                    const alpacaLatency = document.getElementById('mon-alpaca-latency');
+                    if (alpacaLatency) alpacaLatency.textContent = (alpaca.latency_ms !== null && alpaca.latency_ms !== undefined) ? `${alpaca.latency_ms} ms` : '-- ms';
+
+                    // --- System VPS & Disk Quota ---
+                    const sys = statusData.system || {};
+                    const sysCpu = document.getElementById('mon-sys-cpu');
+                    if (sysCpu) sysCpu.textContent = `${sys.cpu_percent || 0} %`;
+                    const sysRam = document.getElementById('mon-sys-ram');
+                    if (sysRam) sysRam.textContent = `${sys.ram_percent || 0} % (${sys.ram_used_gb || 0} / ${sys.ram_total_gb || 0} GB)`;
+                    const sysDisk = document.getElementById('mon-sys-disk');
+                    if (sysDisk) sysDisk.textContent = `${sys.disk_percent || 0} % (${sys.disk_free_gb || 0} GB libres)`;
+
+                    const diskProgress = document.getElementById('mon-disk-progress');
+                    const diskBadge = document.getElementById('mon-disk-status-badge');
+                    const diskPercent = sys.disk_percent || 0;
+                    if (diskProgress) {
+                        diskProgress.style.width = `${Math.min(diskPercent, 100)}%`;
+                        if (diskPercent >= 70) {
+                            diskProgress.style.background = '#ef4444';
+                        } else if (diskPercent >= 60) {
+                            diskProgress.style.background = '#f59e0b';
+                        } else {
+                            diskProgress.style.background = '#10b981';
+                        }
+                    }
+                    if (diskBadge) {
+                        if (sys.disk_alert || diskPercent >= 70) {
+                            diskBadge.className = 'badge badge-danger';
+                            diskBadge.textContent = '⚠️ SATURATION ≥ 70%';
+                        } else {
+                            diskBadge.className = 'badge badge-success';
+                            diskBadge.textContent = 'Disque Sain (< 70%)';
+                        }
+                    }
+
+                    // --- Météo Macro (5 Piliers) ---
+                    const latestAudit = statusData.latest_audit;
+                    if (latestAudit && latestAudit.market_weather) {
+                        const weather = latestAudit.market_weather;
+                        const regimeBadge = document.getElementById('weather-regime-badge');
+                        if (regimeBadge) {
+                            const r = weather.regime || 'Neutre';
+                            if (r.toLowerCase().includes('risk-on')) {
+                                regimeBadge.style.background = 'rgba(16, 185, 129, 0.2)';
+                                regimeBadge.style.color = '#10b981';
+                                regimeBadge.style.border = '1px solid #10b981';
+                                regimeBadge.textContent = 'Risk-On 🟢 (Marché Favorable)';
+                            } else if (r.toLowerCase().includes('risk-off')) {
+                                regimeBadge.style.background = 'rgba(239, 68, 68, 0.2)';
+                                regimeBadge.style.color = '#ef4444';
+                                regimeBadge.style.border = '1px solid #ef4444';
+                                regimeBadge.textContent = 'Risk-Off 🔴 (Marché Défensif)';
+                            } else {
+                                regimeBadge.style.background = 'rgba(245, 158, 11, 0.2)';
+                                regimeBadge.style.color = '#f59e0b';
+                                regimeBadge.style.border = '1px solid #f59e0b';
+                                regimeBadge.textContent = 'Neutre 🟡 (Prudence Requise)';
+                            }
+                        }
+
+                        const weatherDesc = document.getElementById('weather-desc');
+                        if (weatherDesc) weatherDesc.textContent = weather.macro_summary || 'Baromètre Macro 5 Piliers à jour.';
+
+                        const p = weather.pillars || {};
+                        const setPillar = (id, val, isGood) => {
+                            const el = document.getElementById(id);
+                            if (el) {
+                                el.textContent = val !== undefined ? val : '--';
+                                el.style.color = isGood ? '#10b981' : (isGood === false ? '#ef4444' : 'var(--text-primary)');
+                            }
+                        };
+                        setPillar('weather-vix', p.vix?.value ? `${p.vix.value} (${p.vix.score > 0 ? '🟢' : '🔴'})` : '--', p.vix?.score > 0);
+                        setPillar('weather-spy', p.spy_vs_sma200?.value ? `${p.spy_vs_sma200.value} (${p.spy_vs_sma200.score > 0 ? '🟢' : '🔴'})` : '--', p.spy_vs_sma200?.score > 0);
+                        setPillar('weather-wti', p.wti_crude?.value ? `$${p.wti_crude.value} (${p.wti_crude.score > 0 ? '🟢' : '🟡'})` : '--', p.wti_crude?.score > 0);
+                        setPillar('weather-dxy', p.dxy?.value ? `${p.dxy.value} (${p.dxy.score > 0 ? '🟢' : '🟡'})` : '--', p.dxy?.score > 0);
+                        setPillar('weather-ratio', p.xly_xlp_ratio?.value ? `${p.xly_xlp_ratio.value} (${p.xly_xlp_ratio.score > 0 ? '🟢' : '🔴'})` : '--', p.xly_xlp_ratio?.score > 0);
+
+                        const weatherAdvice = document.getElementById('weather-advice');
+                        if (weatherAdvice) weatherAdvice.textContent = weather.tactical_advice || 'Garder une gestion stricte des risques.';
+                    }
+
+                    // --- Audit Quotidien des Trades ---
+                    if (latestAudit) {
+                        currentAuditDate = latestAudit.date || latestAudit.audit_date;
+                        const dateBadge = document.getElementById('audit-date-badge');
+                        if (dateBadge) dateBadge.textContent = `Date : ${currentAuditDate || '--'}`;
+
+                        const summary = latestAudit.trades_summary || latestAudit.statistics || {};
+                        const totalT = summary.total_trades !== undefined ? summary.total_trades : ((summary.total_trades_opened_today || 0) + (summary.total_trades_closed_today || 0));
+                        const tradesCount = document.getElementById('audit-trades-count');
+                        if (tradesCount) tradesCount.textContent = `${totalT} trade(s)`;
+
+                        const breakdown = summary.by_agent || latestAudit.agents_summary || {};
+                        const agentsBreakdown = document.getElementById('audit-agents-breakdown');
+                        if (agentsBreakdown) {
+                            const a1 = breakdown.agent_1?.total !== undefined ? breakdown.agent_1.total : ((breakdown.sniper_strict?.opened || 0) + (breakdown.sniper_strict?.closed || 0));
+                            const a2 = breakdown.agent_2?.total !== undefined ? breakdown.agent_2.total : ((breakdown.sniper_scale?.opened || 0) + (breakdown.sniper_scale?.closed || 0));
+                            const a3 = breakdown.agent_3?.total !== undefined ? breakdown.agent_3.total : ((breakdown.alpaca_scale?.opened || 0) + (breakdown.alpaca_scale?.closed || 0));
+                            agentsBreakdown.textContent = `A1: ${a1} | A2: ${a2} | A3: ${a3}`;
+                        }
+
+                        const pnlDay = document.getElementById('audit-pnl-day');
+                        if (pnlDay) {
+                            const eur = summary.total_pnl_eur || 0;
+                            const usd = summary.total_pnl_usd || 0;
+                            const signEur = eur >= 0 ? '+' : '';
+                            const signUsd = usd >= 0 ? '+' : '';
+                            pnlDay.textContent = `${signEur}${eur.toFixed(2)} € / ${signUsd}${usd.toFixed(2)} $`;
+                            pnlDay.style.color = (eur >= 0 && usd >= 0) ? '#10b981' : '#ef4444';
+                        }
+
+                        const winrate = document.getElementById('audit-winrate');
+                        if (winrate) {
+                            const wr = summary.win_rate_percent !== undefined ? summary.win_rate_percent : (summary.win_rate_today_pct || 0);
+                            const w = summary.winning_trades || 0;
+                            const l = summary.losing_trades || 0;
+                            winrate.textContent = `Win Rate : ${wr}% (${w}W / ${l}L)`;
+                        }
+
+                        const rmaxStatus = document.getElementById('audit-rmax-status');
+                        const rmax = latestAudit.rmax_compliance || latestAudit.compliance_checks || {};
+                        const violations = rmax.violations_count !== undefined ? rmax.violations_count : (rmax.rmax_violations || 0);
+                        if (rmaxStatus) {
+                            if (violations === 0) {
+                                rmaxStatus.innerHTML = '<span style="color: #10b981;">✅ 100% Conforme</span>';
+                            } else {
+                                rmaxStatus.innerHTML = `<span style="color: #ef4444;">⚠️ ${violations} Dépassement(s)</span>`;
+                            }
+                        }
+
+                        const summaryText = document.getElementById('audit-summary-text');
+                        if (summaryText) summaryText.textContent = latestAudit.assessment || 'Contrôle quotidien validé sans anomalie. Règle R-Max <= 1.0% respectée.';
+                    }
                 }
 
-                // Fetch Logs
-                document.getElementById('monitoring-logs').innerText = "Chargement...";
+                // 2. Fetch Archived Audits List & Disk Purge Status
+                const auditsRes = await fetch('/api/monitoring/audits');
+                const auditsData = await auditsRes.json();
+                if (auditsData && auditsData.status === 'success') {
+                    const tbody = document.getElementById('audits-history-tbody');
+                    const purgeBadge = document.getElementById('audit-purge-info-badge');
+                    if (purgeBadge && auditsData.disk_status) {
+                        purgeBadge.textContent = `Stockage: ${auditsData.disk_status.percent}% utilisé (${auditsData.disk_status.free_gb} GB libres) | Purge > 60j ou ≥ 70%`;
+                        if (auditsData.disk_status.is_above_70_percent || auditsData.disk_status.alert) {
+                            purgeBadge.className = 'badge badge-danger';
+                        }
+                    }
+
+                    if (tbody) {
+                        const auditsList = auditsData.audits || [];
+                        if (auditsList.length === 0) {
+                            tbody.innerHTML = '<tr><td colspan="8" style="text-align: center; padding: 1.5rem; color: var(--text-muted);">Aucun audit archivé. Cliquez sur "Lancer l\'Audit Quotidien" pour créer le premier rapport.</td></tr>';
+                        } else {
+                            let rowsHtml = '';
+                            auditsList.forEach(a => {
+                                const s = a.summary || {};
+                                const trades = s.total_trades !== undefined ? s.total_trades : '--';
+                                const pnlEur = s.total_pnl_eur !== undefined ? (s.total_pnl_eur >= 0 ? '+' : '') + s.total_pnl_eur.toFixed(2) + ' €' : '--';
+                                const regime = s.regime || 'N/A';
+                                const rmaxViolations = s.rmax_violations || 0;
+                                const rmaxBadge = rmaxViolations === 0 ? '<span class="badge badge-success" style="font-size: 0.72rem;">✅ Conforme</span>' : `<span class="badge badge-danger" style="font-size: 0.72rem;">⚠️ ${rmaxViolations}</span>`;
+                                
+                                rowsHtml += `
+                                    <tr style="border-bottom: 1px solid rgba(255,255,255,0.05);">
+                                        <td style="padding: 0.75rem 1rem; font-weight: 600; color: #60a5fa;">📅 ${a.date}</td>
+                                        <td style="padding: 0.75rem 1rem; font-family: monospace; font-size: 0.8rem; color: var(--text-muted);">${a.filename}</td>
+                                        <td style="padding: 0.75rem 1rem;"><strong>${trades}</strong></td>
+                                        <td style="padding: 0.75rem 1rem; font-weight: 600; color: ${s.total_pnl_eur >= 0 ? '#10b981' : '#ef4444'};">${pnlEur}</td>
+                                        <td style="padding: 0.75rem 1rem;"><span class="badge" style="background: rgba(255,255,255,0.05); font-size: 0.75rem;">${regime}</span></td>
+                                        <td style="padding: 0.75rem 1rem;">${rmaxBadge}</td>
+                                        <td style="padding: 0.75rem 1rem; color: var(--text-muted);">${a.size_kb} KB</td>
+                                        <td style="padding: 0.75rem 1rem; text-align: right;">
+                                            <button class="btn btn-secondary" onclick="viewAuditDetails('${a.date}')" style="font-size: 0.75rem; padding: 0.3rem 0.6rem;">
+                                                👁️ Consulter
+                                            </button>
+                                        </td>
+                                    </tr>
+                                `;
+                            });
+                            tbody.innerHTML = rowsHtml;
+                        }
+                    }
+                }
+
+                // 3. Fetch Compliance Rules
+                const compRes = await fetch('/api/monitoring/compliance');
+                const compData = await compRes.json();
+                const compEl = document.getElementById('monitoring-compliance');
+                if (compEl && compData.status === 'success') {
+                    let html = '<ul style="list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem;">';
+                    (compData.data || []).forEach(item => {
+                        const color = item.status === 'pass' ? '#10b981' : (item.status === 'error' ? '#f59e0b' : '#ef4444');
+                        const icon = item.status === 'pass' ? '✅' : '❌';
+                        html += `
+                            <li style="padding: 0.6rem 0.8rem; background: rgba(255,255,255,0.02); border-left: 3px solid ${color}; border-radius: 4px;">
+                                <div style="font-weight: 600; font-size: 0.85rem; color: var(--text-primary);">${icon} ${item.rule}</div>
+                                <div style="font-size: 0.78rem; color: var(--text-muted); margin-top: 2px;">${item.details}</div>
+                            </li>
+                        `;
+                    });
+                    html += '</ul>';
+                    compEl.innerHTML = html;
+                }
+
+                // 4. Fetch Logs
                 const logsRes = await fetch('/api/monitoring/logs');
                 const logsData = await logsRes.json();
-                document.getElementById('monitoring-logs').innerText = logsData.data || "Aucun log reçu.";
-            } catch (e) {
-                document.getElementById('monitoring-health').innerText = "Erreur de connexion";
-                document.getElementById('monitoring-compliance').innerText = "Erreur de connexion";
-                document.getElementById('monitoring-logs').innerText = "Erreur de connexion : " + e.message;
+                const logsEl = document.getElementById('monitoring-logs');
+                if (logsEl) {
+                    logsEl.textContent = logsData.data || 'Aucun log récent disponible.';
+                    logsEl.scrollTop = logsEl.scrollHeight;
+                }
+
+            } catch (err) {
+                console.error("Erreur chargement monitoring:", err);
+            } finally {
+                if (refreshIcon) refreshIcon.style.animation = '';
             }
+        }
+
+        async function triggerDailyAudit() {
+            if (!confirm("Voulez-vous lancer l'audit quotidien des trades et exécuter la purge automatique maintenant ?")) {
+                return;
+            }
+            try {
+                showToast("Lancement de l'audit quotidien et vérification de la purge...", "info");
+                const res = await fetch('/api/monitoring/audits/run_daily', { method: 'POST' });
+                const data = await res.json();
+                if (data.status === 'success') {
+                    showToast(`Audit quotidien du ${data.date} exécuté avec succès !`, "success");
+                    await loadMonitoringData();
+                } else {
+                    showToast(`Erreur lors de l'audit : ${data.message || 'Inconnue'}`, "danger");
+                }
+            } catch (e) {
+                console.error("Erreur triggerDailyAudit:", e);
+                showToast(`Erreur de communication : ${e.message}`, "danger");
+            }
+        }
+
+        async function viewAuditDetails(auditDate) {
+            if (!auditDate) {
+                showToast("Aucun audit sélectionné.", "warning");
+                return;
+            }
+            const modal = document.getElementById('audit-detail-modal');
+            const titleEl = document.getElementById('modal-audit-title');
+            const badgeEl = document.getElementById('modal-audit-badge');
+            const contentEl = document.getElementById('modal-audit-content');
+            const fileInfoEl = document.getElementById('modal-audit-fileinfo');
+
+            titleEl.textContent = `📋 Rapport d'Audit Quotidien - ${auditDate}`;
+            badgeEl.textContent = 'Chargement...';
+            contentEl.innerHTML = '<div style="text-align: center; padding: 2rem; color: var(--text-muted);">Récupération du rapport archivé sur le serveur...</div>';
+            modal.classList.add('active');
+
+            try {
+                const res = await fetch(`/api/monitoring/audits/${auditDate}`);
+                const data = await res.json();
+                if (data.status === 'success' && data.audit) {
+                    const a = data.audit;
+                    const stats = a.statistics || a.trades_summary || {};
+                    const totalTrades = stats.total_trades !== undefined ? stats.total_trades : ((stats.total_trades_opened_today || 0) + (stats.total_trades_closed_today || 0));
+                    badgeEl.textContent = `Trades: ${totalTrades}`;
+                    fileInfoEl.textContent = `Stocké sous data/audits/audit_${auditDate}.json | Purge active si > 60j ou saturation ≥ 70%`;
+
+                    let tradesHtml = '';
+                    const tradesList = a.closed_trades || a.trades_executed_today || a.opened_trades || [];
+                    if (tradesList.length === 0) {
+                        tradesHtml = '<p style="color: var(--text-muted);">Aucun trade exécuté à cette date.</p>';
+                    } else {
+                        tradesHtml = `
+                            <div class="table-container" style="margin-top: 0.5rem; max-height: 250px; overflow-y: auto;">
+                                <table style="width: 100%; border-collapse: collapse; font-size: 0.8rem;">
+                                    <thead>
+                                        <tr style="border-bottom: 1px solid var(--card-border); color: var(--text-muted);">
+                                            <th style="padding: 0.5rem;">Agent</th>
+                                            <th style="padding: 0.5rem;">Ticker</th>
+                                            <th style="padding: 0.5rem;">Sens</th>
+                                            <th style="padding: 0.5rem;">Prix</th>
+                                            <th style="padding: 0.5rem;">SL / TP</th>
+                                            <th style="padding: 0.5rem;">P&L Réalisé</th>
+                                            <th style="padding: 0.5rem;">Statut</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                        `;
+                        tradesList.forEach(t => {
+                            const pnl = parseFloat(t.realized_pnl || 0.0);
+                            const pnlStr = (pnl >= 0 ? '+' : '') + pnl.toFixed(2) + ' ' + (t.currency || 'EUR');
+                            const side = t.side || (t.type ? t.type.toUpperCase() : 'BUY');
+                            tradesHtml += `
+                                <tr style="border-bottom: 1px solid rgba(255,255,255,0.05);">
+                                    <td style="padding: 0.5rem;"><strong>${t.strategy || t.agent_label || t.agent || '--'}</strong></td>
+                                    <td style="padding: 0.5rem; color: #60a5fa; font-weight: 700;">${t.ticker || t.symbol}</td>
+                                    <td style="padding: 0.5rem;"><span class="badge ${side === 'BUY' ? 'badge-success' : 'badge-danger'}" style="font-size: 0.7rem;">${side}</span></td>
+                                    <td style="padding: 0.5rem;">${t.entry_price ? parseFloat(t.entry_price).toFixed(2) : (t.buy_price ? parseFloat(t.buy_price).toFixed(2) : '--')}</td>
+                                    <td style="padding: 0.5rem; font-size: 0.75rem;">SL: ${t.stop_loss ? parseFloat(t.stop_loss).toFixed(2) : '--'} | TP: ${t.take_profit ? parseFloat(t.take_profit).toFixed(2) : '--'}</td>
+                                    <td style="padding: 0.5rem; font-weight: 700; color: ${pnl >= 0 ? '#10b981' : '#ef4444'};">${pnlStr}</td>
+                                    <td style="padding: 0.5rem;"><span class="badge" style="background: rgba(255,255,255,0.08); font-size: 0.7rem;">${t.status || 'CLOSED'}</span></td>
+                                </tr>
+                            `;
+                        });
+                        tradesHtml += '</tbody></table></div>';
+                    }
+
+                    const pnlEur = stats.total_pnl_eur !== undefined ? stats.total_pnl_eur : 0;
+                    const pnlUsd = stats.total_pnl_usd !== undefined ? stats.total_pnl_usd : 0;
+                    const winRate = stats.win_rate_percent !== undefined ? stats.win_rate_percent : (stats.win_rate_today_pct || 0);
+                    const rmax = a.rmax_compliance || a.compliance_checks || {};
+                    const violations = rmax.violations_count !== undefined ? rmax.violations_count : (rmax.rmax_violations || 0);
+
+                    contentEl.innerHTML = `
+                        <div style="background: rgba(255,255,255,0.03); padding: 1rem; border-radius: 8px; margin-bottom: 1rem; border: 1px solid var(--card-border);">
+                            <h4 style="margin: 0 0 0.5rem 0; color: #60a5fa; font-size: 1rem;">🌤️ Météo Macro du Marché : ${a.market_weather?.regime || 'Neutre'}</h4>
+                            <p style="margin: 0; font-size: 0.85rem; color: var(--text-muted);">${a.market_weather?.macro_summary || a.market_weather?.summary || ''}</p>
+                            <div style="margin-top: 0.5rem; font-size: 0.82rem; color: #a3e635;"><strong>Conseil :</strong> ${a.market_weather?.tactical_advice || a.market_weather?.action_rule || ''}</div>
+                        </div>
+
+                        <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.75rem; margin-bottom: 1rem;">
+                            <div style="background: rgba(255,255,255,0.02); padding: 0.75rem; border-radius: 6px; text-align: center;">
+                                <div style="font-size: 0.75rem; color: var(--text-muted);">PnL Journalier Net</div>
+                                <div style="font-size: 1.15rem; font-weight: 700; color: ${pnlEur >= 0 ? '#10b981' : '#ef4444'}; margin-top: 0.2rem;">
+                                    ${pnlEur.toFixed(2)} € / ${pnlUsd.toFixed(2)} $
+                                </div>
+                            </div>
+                            <div style="background: rgba(255,255,255,0.02); padding: 0.75rem; border-radius: 6px; text-align: center;">
+                                <div style="font-size: 0.75rem; color: var(--text-muted);">Win Rate &amp; Exécution</div>
+                                <div style="font-size: 1.15rem; font-weight: 700; color: #60a5fa; margin-top: 0.2rem;">
+                                    ${winRate}% (${stats.winning_trades || 0}W / ${stats.losing_trades || 0}L)
+                                </div>
+                            </div>
+                            <div style="background: rgba(255,255,255,0.02); padding: 0.75rem; border-radius: 6px; text-align: center;">
+                                <div style="font-size: 0.75rem; color: var(--text-muted);">Conformité R-Max (&le; 1%)</div>
+                                <div style="font-size: 1.15rem; font-weight: 700; color: ${violations === 0 ? '#10b981' : '#ef4444'}; margin-top: 0.2rem;">
+                                    ${violations === 0 ? '✅ 100% Respectée' : `⚠️ ${violations} Dépassement(s)`}
+                                </div>
+                            </div>
+                        </div>
+
+                        <div style="margin-bottom: 1rem;">
+                            <h4 style="margin: 0 0 0.5rem 0; font-size: 0.95rem;">📈 Détail des Positions &amp; Ordres du Jour</h4>
+                            ${tradesHtml}
+                        </div>
+
+                        <div style="background: rgba(0,0,0,0.3); padding: 0.85rem; border-radius: 6px; font-size: 0.82rem; color: var(--text-muted); border-left: 3px solid #60a5fa;">
+                            <strong>Évaluation Globale :</strong> ${a.assessment || 'Audit réalisé sans incident technique.'}<br>
+                            <strong>Statut Purge &amp; Rétention :</strong> ${a.purge_status?.policy || a.disk_status?.purge_policy || 'Rétention 60 jours ou seuil de stockage 70%'}.
+                        </div>
+                    `;
+                } else {
+                    contentEl.innerHTML = `<div style="color: #ef4444; padding: 1.5rem; text-align: center;">Impossible de charger l'audit du ${auditDate} : ${data.message || 'Fichier manquant.'}</div>`;
+                }
+            } catch (err) {
+                contentEl.innerHTML = `<div style="color: #ef4444; padding: 1.5rem; text-align: center;">Erreur réseau : ${err.message}</div>`;
+            }
+        }
+
+        function closeAuditDetailModal() {
+            const modal = document.getElementById('audit-detail-modal');
+            if (modal) modal.classList.remove('active');
         }
 
         // ==========================================
@@ -11297,11 +11993,19 @@ Swing : ${data.jev.swing_prob}% favorable`);
                 const strat = p.strategy || 'sniper_strict';
                 const st = p.status || 'OPEN';
                 if (strat === 'sniper_scale' || strat === 'alpaca_scale') {
-                    if (st === 'OPEN' || st === 'OPEN_T1') return '<span class="badge" style="background: rgba(245, 158, 11, 0.2); color: #fbbf24; border: 1px solid #f59e0b;">T1 Sniper (25%)</span>';
+                    let ti = p.tranches_info || {};
+                    if (typeof ti === 'string') {
+                        try { ti = JSON.parse(ti); } catch (e) { ti = {}; }
+                    }
+                    const w1Pct = ti.w1 ? Math.round(parseFloat(ti.w1) * 100) : ((ti.t1 && ti.t1.weight_pct) ? ti.t1.weight_pct : (ti.grade && String(ti.grade).startsWith('AAA') ? 35 : 40));
+                    const w2Pct = ti.w2 ? Math.round(parseFloat(ti.w2) * 100) : ((ti.t2 && ti.t2.weight_pct) ? ti.t2.weight_pct : 35);
+                    const w12Pct = w1Pct + w2Pct;
+                    if (st === 'OPEN' || st === 'OPEN_T1') return `<span class="badge" style="background: rgba(245, 158, 11, 0.2); color: #fbbf24; border: 1px solid #f59e0b;">T1 Sniper (${w1Pct}%)</span>`;
                     if (st === 'TP1_HIT') return '<span class="badge badge-success">TP1 (Step Stop BE)</span>';
-                    if (st === 'T2_ACTIVE') return '<span class="badge" style="background: rgba(245, 158, 11, 0.35); color: #fbbf24; border: 1px solid #f59e0b;">T2 Renfort (60%)</span>';
+                    if (st === 'T2_ACTIVE') return `<span class="badge" style="background: rgba(245, 158, 11, 0.35); color: #fbbf24; border: 1px solid #f59e0b;">T2 Renfort (${w12Pct}%)</span>`;
                     if (st === 'T3_ACTIVE') return '<span class="badge" style="background: rgba(239, 68, 68, 0.25); color: #f87171; border: 1px solid #ef4444;">T3 Capitulation (100%)</span>';
                     if (st === 'CLOSED_RELIEF' || st === 'TP_RELIEF_HIT') return '<span class="badge badge-success">Soulagement (PRU+3%)</span>';
+                    if (st === 'CLOSED_TP1' || st === 'TP1_HIT_CLOSED') return '<span class="badge badge-success" style="background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid #10b981;">TP1 Vendu (50%)</span>';
                     if (st === 'CLOSED' || st === 'CLOSED_T1_PROFIT') return '<span class="badge badge-success">CLÔTURÉ (TP)</span>';
                     if (st === 'STOP_BE') return '<span class="badge badge-primary">Sortie Breakeven</span>';
                     if (st === 'STOPPED_MACRO' || st === 'STOPPED') return '<span class="badge badge-danger">Stop Macro</span>';
@@ -11364,7 +12068,8 @@ Swing : ${data.jev.swing_prob}% favorable`);
                         const qté = parseFloat(p.quantity || 0);
                         const pnl = parseFloat(p.realized_pnl || 0);
                         const invested = parseFloat(p.nominal_invested || 0);
-                        const exitPrice = qté > 0 ? entryPrice + (pnl / qté) : 0;
+                        const rawExit = (p.exit_price !== null && p.exit_price !== undefined) ? parseFloat(p.exit_price) : 0;
+                        const exitPrice = (rawExit > 0) ? rawExit : (qté > 0 ? entryPrice + (pnl / qté) : 0);
                         const rend = invested > 0 ? (pnl / invested) * 100 : 0;
                         const tEnv = p.currency === 'USD' ? 'Enveloppe Dollar' : 'Enveloppe Euro';
                         const start = p.created_at ? new Date(p.created_at) : null;
@@ -11379,7 +12084,7 @@ Swing : ${data.jev.swing_prob}% favorable`);
                         <tr>
                             <td>${formatDate(p.closed_at)}</td>
                             <td>${formatStrategyBadge(p.strategy)}</td>
-                            <td><a href="/stock/${p.symbol}" target="_blank" style="color: var(--text-main); font-weight: 600;">${p.symbol}</a></td>
+                            <td><a href="/stock/${p.symbol}" target="_blank" style="color: var(--text-main); font-weight: 600;">${p.symbol}</a> ${formatStatusBadge(p)}</td>
                             <td><span class="badge ${p.currency === 'USD' ? 'badge-cto' : 'badge-success'}">${tEnv}</span></td>
                             <td>${entryPrice.toFixed(2)} ${p.currency}</td>
                             <td>${exitPrice.toFixed(2)} ${p.currency}</td>
@@ -11904,6 +12609,10 @@ Swing : ${data.jev.swing_prob}% favorable`);
             <span class="mobile-nav-icon">📊</span>
             <span class="mobile-nav-label">Scanner</span>
         </button>
+        <a href="/alpaca-live" class="mobile-nav-item" style="color: #4ade80;">
+            <span class="mobile-nav-icon">🟢</span>
+            <span class="mobile-nav-label" style="color: #4ade80; font-weight: 700;">Alpaca Live</span>
+        </a>
         <button class="mobile-nav-item" data-tab="paper" onclick="switchTab('paper')">
             <span class="mobile-nav-icon">🪂</span>
             <span class="mobile-nav-label">Paper</span>

@@ -28,7 +28,7 @@ services:
       - DB_PASSWORD=${DB_PASSWORD}
       - DB_NAME=agent_trading
     ports:
-      - "5000:5000"
+      - "127.0.0.1:5000:5000"
     depends_on:
       - db
     volumes:
@@ -55,6 +55,26 @@ services:
       - ./data:/app/data
       - ./historique:/app/historique
 
+  alpaca_live_robot:
+    build: .
+    container_name: agent_alpaca_live_robot
+    restart: unless-stopped
+    command: ["python", "src/alpaca_live_worker.py"]
+    env_file:
+      - .env
+    environment:
+      - FLASK_ENV=production
+      - DB_HOST=db
+      - DB_PORT=5432
+      - DB_USER=agent_trading_user
+      - DB_PASSWORD=${DB_PASSWORD}
+      - DB_NAME=agent_trading
+    depends_on:
+      - db
+    volumes:
+      - ./data:/app/data
+      - ./historique:/app/historique
+
   caddy:
     image: caddy:2-alpine
     container_name: agent_trading_caddy
@@ -66,6 +86,9 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile
       - caddy_data:/data
       - caddy_config:/config
+    networks:
+      - default
+      - infisical_net
     depends_on:
       - api
 
@@ -73,3 +96,9 @@ volumes:
   postgres_data:
   caddy_data:
   caddy_config:
+
+networks:
+  default:
+  infisical_net:
+    external: true
+    name: infisical_infisical

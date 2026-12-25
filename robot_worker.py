@@ -18,7 +18,12 @@ from src.db_connector import (
 )
 from src.institutional_engine import generate_8_step_protocol_analysis
 from src.sniper_scale_engine import generate_sniper_scale_analysis
-from src.config import CAPITAL_REFERENCE_DEFAULT
+from src.config import (
+    CAPITAL_REFERENCE_DEFAULT,
+    ENABLE_AGENT_1_SNIPER_STRICT,
+    ENABLE_AGENT_2_SNIPER_SCALE,
+    ENABLE_AGENT_3_ALPACA_SCALE,
+)
 from src.paper_trading_engine import execute_paper_trade, update_paper_positions
 from src.market_data import fetch_market_data
 from src.trading212_execution_engine import execution_engine
@@ -64,6 +69,28 @@ def get_robot_mode():
     return "normal"
 
 
+def update_robot_heartbeat(status="running", details=None):
+    """Enregistre le heartbeat du robot dans robot_state.json pour le monitoring."""
+    try:
+        state = {}
+        if os.path.exists(ROBOT_STATE_FILE):
+            try:
+                with open(ROBOT_STATE_FILE, "r") as f:
+                    state = json.load(f)
+            except:
+                state = {}
+        state.update({
+            "status": status,
+            "last_heartbeat": datetime.now(pytz.utc).isoformat(),
+            "last_heartbeat_timestamp": int(datetime.now(pytz.utc).timestamp()),
+            "details": details or {},
+        })
+        with open(ROBOT_STATE_FILE, "w") as f:
+            json.dump(state, f, indent=2)
+    except Exception as e:
+        logging.error(f"Erreur écriture heartbeat: {e}")
+
+
 def analyze_symbol_for_both_agents(sym):
     """
     Exécute l'analyse en concurrence pour les deux agents :
@@ -91,7 +118,26 @@ def analyze_symbol_for_both_agents(sym):
 
 
 def run_scan():
-    logging.info("Lancement du scan du robot multi-agents (Agent 1: Sniper Strict | Agent 2: Sniper & Scale)...")
+    st_a1 = "ACTIF" if ENABLE_AGENT_1_SNIPER_STRICT else "STAND BY"
+    st_a2 = "ACTIF" if ENABLE_AGENT_2_SNIPER_SCALE else "STAND BY"
+    st_a3 = "ACTIF" if ENABLE_AGENT_3_ALPACA_SCALE else "STAND BY"
+    logging.info(f"Lancement du scan multi-agents [Agent 1: {st_a1} | Agent 2: {st_a2} | Agent 3 (Alpaca): {st_a3}]...")
+    if not (ENABLE_AGENT_1_SNIPER_STRICT or ENABLE_AGENT_2_SNIPER_SCALE or ENABLE_AGENT_3_ALPACA_SCALE):
+        logging.info("⏸️ Tous les agents Paper (Agents 1, 2 et 3) sont en STAND BY. Scan et notifications Paper ignorés.")
+        try:
+            with open(os.path.join(os.path.dirname(__file__), "paper_health.json"), "w") as f:
+                json.dump(
+                    {
+                        "last_execution": datetime.now(pytz.UTC).isoformat(),
+                        "status": "standby",
+                        "agents": [],
+                        "standby_agents": ["sniper_strict", "sniper_scale", "alpaca_scale"],
+                    },
+                    f,
+                )
+        except Exception:
+            pass
+        return
     try:
         watchlist = get_watchlist_symbols(only_active=True)
         
@@ -123,13 +169,28 @@ def run_scan():
             return
 
         # --- PAPER TRADING UPDATE (Prix de marché en temps réel) ---
+        from src.utils.market_utils import is_market_open
         current_prices = {}
         for sym in all_symbols_to_fetch:
             try:
+                # Sécurité stricte : Ne mettre à jour les positions que si le marché officiel est ouvert
+                if not is_market_open(sym):
+                    continue
+
                 res = fetch_market_data(sym)
                 if res and isinstance(res, tuple) and len(res) == 2:
                     _, data = res
                     if data is not None and hasattr(data, "empty") and not data.empty:
+                        # Protection anti-données obsolètes (ex: fallback snapshot figé)
+                        last_date = data.index[-1]
+                        try:
+                            last_dt = pd.to_datetime(last_date).tz_localize(None)
+                            diff_days = (datetime.now() - last_dt).days
+                            if diff_days > 4:
+                                logging.warning(f"⚠️ Données obsolètes ignorées pour {sym} (dernière bougie il y a {diff_days} jours).")
+                                continue
+                        except Exception:
+                            pass
                         current_prices[sym] = float(data.iloc[-1]["Close"])
             except Exception as e:
                 logging.error(f"Erreur recup prix {sym}: {e}")
@@ -138,6 +199,10 @@ def run_scan():
             update_paper_positions(current_prices)
             # Update health status
             try:
+                active_agents = []
+                if ENABLE_AGENT_1_SNIPER_STRICT: active_agents.append("sniper_strict")
+                if ENABLE_AGENT_2_SNIPER_SCALE: active_agents.append("sniper_scale")
+                if ENABLE_AGENT_3_ALPACA_SCALE: active_agents.append("alpaca_scale")
                 with open(
                     os.path.join(os.path.dirname(__file__), "paper_health.json"), "w"
                 ) as f:
@@ -145,7 +210,8 @@ def run_scan():
                         {
                             "last_execution": datetime.now(pytz.UTC).isoformat(),
                             "status": "operational",
-                            "agents": ["sniper_strict", "sniper_scale"],
+                            "agents": active_agents,
+                            "standby_agents": [a for a in ["sniper_strict", "sniper_scale", "alpaca_scale"] if a not in active_agents],
                         },
                         f,
                     )
@@ -266,8 +332,8 @@ def run_scan():
                             or "ACHAT" in str(r_dict["verdict_sniper"])
                             or "ATTENDRE" in str(r_dict["verdict_sniper"])
                         ):
-                            # Auto-exécution Paper Trading pour Agent 1
-                            if ("ACHAT" in str(r_dict["verdict_swing"]) or "ACHAT" in str(r_dict["verdict_sniper"])):
+                            # Auto-exécution Paper Trading pour Agent 1 (Uniquement si actif)
+                            if ENABLE_AGENT_1_SNIPER_STRICT and ("ACHAT" in str(r_dict["verdict_swing"]) or "ACHAT" in str(r_dict["verdict_sniper"])):
                                 if (sym, "sniper_strict") not in active_pairs:
                                     try:
                                         pricing = r_dict.get("pricing_plan_sniper", {})
@@ -343,9 +409,9 @@ def run_scan():
                             log_trading_signal(r_dict)
 
                     # =========================================================
-                    # 2. ÉVALUATION AGENT 2 : HYBRIDE "SNIPER & SCALE" (Nouveau)
+                    # 2. ÉVALUATION AGENT 2 : HYBRIDE "SNIPER & SCALE" (Stand By)
                     # =========================================================
-                    if analysis_scale and isinstance(analysis_scale, dict) and "error" not in analysis_scale:
+                    if ENABLE_AGENT_2_SNIPER_SCALE and analysis_scale and isinstance(analysis_scale, dict) and "error" not in analysis_scale:
                         scale_verdict = analysis_scale.get("verdict")
                         if scale_verdict == "DÉPLOIEMENT T1":
                             if (sym, "sniper_scale") not in active_pairs:
@@ -393,15 +459,18 @@ def run_scan():
                                             from src.notification_engine import send_telegram_message
                                             cur_s = "€" if currency == "EUR" else "$"
                                             dist_tp1_pct = ((p_tp1 - p_t1) / p_t1) * 100 if p_t1 > 0 else 1.5
+                                            w1_pct = int(round(float(plan.get("w1") or 0.40) * 100))
+                                            w2_pct = int(round(float(plan.get("w2") or 0.35) * 100))
+                                            w3_pct = int(round(float(plan.get("w3") or 0.25) * 100))
                                             msg = (
                                                 f"🦅 <b>NOUVEAU SIGNAL [AGENT 2 : SNIPER & SCALE] : {sym}</b>\n\n"
                                                 f"• <b>Verdict :</b> DÉPLOIEMENT T1 (Confluence {analysis_scale.get('confluence_score')}/10)\n"
-                                                f"• <b>Grade Forteresse :</b> {analysis_scale.get('grade_info', {}).get('grade')}\n"
-                                                f"• <b>Tranche 1 (Sniper 25%) :</b> {p_t1:.2f} {cur_s}\n"
+                                                f"• <b>Grade Forteresse :</b> {analysis_scale.get('grade_info', {}).get('grade')} ({w1_pct}% / {w2_pct}% / {w3_pct}%)\n"
+                                                f"• <b>Tranche 1 (Sniper {w1_pct}%) :</b> {p_t1:.2f} {cur_s}\n"
                                                 f"• 🎯 <b>TP1 Tactique (50% & BE) :</b> {p_tp1:.2f} {cur_s} (+{dist_tp1_pct:.1f}%)\n"
                                                 f"• 🎯 <b>TP2 Cible Finale (50%) :</b> {p_tp2:.2f} {cur_s} (MM20 / VWAP)\n"
-                                                f"• <b>Tranche 2 (Structure 35%) :</b> {plan.get('p_t2'):.2f} {cur_s}\n"
-                                                f"• <b>Tranche 3 (Capitulation 40%) :</b> {plan.get('p_t3'):.2f} {cur_s}\n"
+                                                f"• <b>Tranche 2 (Structure {w2_pct}%) :</b> {plan.get('p_t2'):.2f} {cur_s}\n"
+                                                f"• <b>Tranche 3 (Capitulation {w3_pct}%) :</b> {plan.get('p_t3'):.2f} {cur_s}\n"
                                                 f"• <b>Stop-Loss Macro :</b> {plan.get('macro_sl'):.2f} {cur_s} ({plan.get('atr_multiplier')} ATR Hebdo)\n"
                                                 f"• <b>Sortie Soulagement :</b> {plan.get('tp_lissage'):.2f} {cur_s} (PRU + 3% si lissage)\n\n"
                                                 f"🛡️ <i>Prise de profit tactique TP1 + lissage de cycle si repli.</i>"
@@ -413,6 +482,83 @@ def run_scan():
                                         logging.info(f"ℹ️ [Agent 2 Sniper & Scale] Ordre non exécuté pour {sym}: {scale_res.get('message')}")
                                 except Exception as ex_scale:
                                     logging.error(f"Erreur exécution Paper Trading Agent 2 pour {sym}: {ex_scale}")
+
+                    # =========================================================
+                    # 3. ÉVALUATION AGENT 3 : ALPACA "SNIPER & SCALE" (ACTIF)
+                    # =========================================================
+                    if ENABLE_AGENT_3_ALPACA_SCALE and analysis_scale and isinstance(analysis_scale, dict) and "error" not in analysis_scale:
+                        scale_verdict = analysis_scale.get("verdict")
+                        currency = analysis_scale.get("currency", "EUR")
+                        if scale_verdict == "DÉPLOIEMENT T1" and currency == "USD":
+                            if (sym, "alpaca_scale") not in active_pairs:
+                                try:
+                                    plan = analysis_scale.get("plan", {})
+                                    p_t1 = plan.get("p_t1", analysis_scale.get("current_price", 0.0))
+                                    p_tp1 = plan.get("tp1") or plan.get("tp1_tactical") or round(p_t1 * 1.015, 2)
+                                    p_tp2 = plan.get("tp2") or plan.get("tp_nominal") or round(p_t1 * 1.025, 2)
+
+                                    alpaca_proposal = {
+                                        "proposal_id": f"ALPACA_SCALE_{sym}_{int(time.time())}",
+                                        "symbol": sym,
+                                        "strategy": "alpaca_scale",
+                                        "currency": "USD",
+                                        "entry_price": p_t1,
+                                        "stop_loss_price": plan.get("macro_sl"),
+                                        "tp1_price": p_tp1,
+                                        "tp2_price": p_tp2,
+                                        "scale_plan": plan,
+                                        "grade": analysis_scale.get("grade_info", {}).get("grade", "BBB"),
+                                        "trade_plan": {
+                                            "strategy_type": "Agent 3 : Alpaca Sniper & Scale ($)",
+                                            "grade": analysis_scale.get("grade_info", {}).get("grade", "BBB"),
+                                            "entry_price": p_t1,
+                                            "p_t2": plan.get("p_t2"),
+                                            "p_t3": plan.get("p_t3"),
+                                            "pru_estime": plan.get("pru_cible_estime"),
+                                            "macro_sl": plan.get("macro_sl"),
+                                            "tp1": p_tp1,
+                                            "tp2": p_tp2,
+                                            "tp_nominal": p_tp2,
+                                            "tp_relief": plan.get("tp_lissage"),
+                                            "currency_symbol": "$",
+                                            "broker": "Alpaca Paper Trading",
+                                        },
+                                    }
+
+                                    alpaca_res = execute_paper_trade(alpaca_proposal)
+                                    if alpaca_res.get("status") == "success":
+                                        active_pairs.add((sym, "alpaca_scale"))
+                                        logging.info(f"🦙 [Agent 3 Alpaca Scale] Trade ouvert avec succès pour {sym} (T1 @ {p_t1:.2f}, TP1 @ {p_tp1:.2f})")
+
+                                        # Notification Telegram Agent 3
+                                        try:
+                                            from src.notification_engine import send_telegram_message
+                                            dist_tp1_pct = ((p_tp1 - p_t1) / p_t1) * 100 if p_t1 > 0 else 1.5
+                                            order_id_info = f" (Alpaca Order: {alpaca_res.get('alpaca_order_id')})" if alpaca_res.get("alpaca_order_id") else ""
+                                            w1_pct = int(round(float(plan.get("w1") or 0.40) * 100))
+                                            w2_pct = int(round(float(plan.get("w2") or 0.35) * 100))
+                                            w3_pct = int(round(float(plan.get("w3") or 0.25) * 100))
+                                            msg = (
+                                                f"🦙 <b>NOUVEAU SIGNAL [AGENT 3 : ALPACA SNIPER & SCALE] : {sym}</b>\n\n"
+                                                f"• <b>Broker :</b> Alpaca Paper Trading (API Connectée){order_id_info}\n"
+                                                f"• <b>Verdict :</b> DÉPLOIEMENT T1 (Confluence {analysis_scale.get('confluence_score')}/10)\n"
+                                                f"• <b>Grade Forteresse :</b> {analysis_scale.get('grade_info', {}).get('grade')} ({w1_pct}% / {w2_pct}% / {w3_pct}%)\n"
+                                                f"• <b>Tranche 1 (Sniper {w1_pct}%) :</b> {p_t1:.2f} $\n"
+                                                f"• 🎯 <b>TP1 Tactique (50% & BE) :</b> {p_tp1:.2f} $ (+{dist_tp1_pct:.1f}%)\n"
+                                                f"• 🎯 <b>TP2 Cible Finale (50%) :</b> {p_tp2:.2f} $ (MM20 / VWAP)\n"
+                                                f"• <b>Tranche 2 (Structure {w2_pct}%) :</b> {plan.get('p_t2'):.2f} $\n"
+                                                f"• <b>Tranche 3 (Capitulation {w3_pct}%) :</b> {plan.get('p_t3'):.2f} $\n"
+                                                f"• <b>Stop-Loss Macro :</b> {plan.get('macro_sl'):.2f} $ ({plan.get('atr_multiplier')} ATR Hebdo)\n"
+                                                f"• <b>Sortie Soulagement :</b> {plan.get('tp_lissage'):.2f} $ (PRU + 3% si lissage)\n\n"
+                                                f"⚡ <i>Ordre passé en direct sur Alpaca Paper Market (Enveloppe 10 000 $).</i>"
+                                            )
+                                            send_telegram_message(msg)
+                                        except Exception as e_tg3:
+                                            logging.error(f"Erreur Telegram Agent 3 : {e_tg3}")
+                                    else:
+                                        logging.info(f"ℹ️ [Agent 3 Alpaca Scale] Ordre non exécuté pour {sym}: {alpaca_res.get('message')}")
+                                except Exception as ex_alpaca:
+                                    logging.error(f"Erreur exécution Agent 3 Alpaca pour {sym}: {ex_alpaca}")
 
                 except concurrent.futures.TimeoutError:
                     pass
@@ -438,8 +584,23 @@ def main():
         except Exception as e:
             logging.error(f"Erreur nettoyage propositions : {e}")
 
+        # Enregistrement du heartbeat
+        update_robot_heartbeat(status="scanning")
+
+        # Exécution ou vérification de l'audit quotidien et météo des marchés
+        try:
+            from src.audit_weather_engine import generate_daily_audit
+            today_str = datetime.now().strftime("%Y-%m-%d")
+            latest_audit_file = os.path.join(os.path.dirname(__file__), "data", "audits", f"audit_{today_str}.json")
+            if not os.path.exists(latest_audit_file):
+                generate_daily_audit(today_str)
+        except Exception as e_aud:
+            logging.error(f"Erreur audit quotidien automatique : {e_aud}")
+
         # Le Paper Trading tourne 24/7 pour les deux agents
         run_scan()
+
+        update_robot_heartbeat(status="idle", details={"next_scan_seconds": sleep_interval})
 
         logging.info(
             f"Attente de {sleep_interval} secondes avant le prochain scan (mode={mode})."

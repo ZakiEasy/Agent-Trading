@@ -172,9 +172,17 @@ SHARIA_EXCLUDED_INDUSTRIES = [
 ]
 
 # ==============================================================================
-
-
+# --- 5. Intégration Google Sheets ---
 # ==============================================================================
+
+GOOGLE_CREDENTIALS_FILE = os.getenv("GOOGLE_CREDENTIALS_FILE", str(BASE_DIR / "credentials.json"))
+GOOGLE_SPREADSHEET_ID = os.getenv("GOOGLE_SPREADSHEET_ID", "")
+GOOGLE_SHEET_NAME_WATCHLIST = os.getenv("GOOGLE_SHEET_NAME_WATCHLIST", "Watchlist")
+GOOGLE_SHEET_NAME_SIGNALS = os.getenv("GOOGLE_SHEET_NAME_SIGNALS", "Signaux")
+GOOGLE_SHEET_NAME_POSITIONS = os.getenv("GOOGLE_SHEET_NAME_POSITIONS", "Positions")
+GOOGLE_SHEET_NAME_JOURNAL = os.getenv("GOOGLE_SHEET_NAME_JOURNAL", "Journal de Trading")
+GOOGLE_SHEET_NAME_TREASURY = os.getenv("GOOGLE_SHEET_NAME_TREASURY", "Trésorerie")
+
 # --- 6. Plafond XTB Commissions à 0% & Tarification ---
 # ==============================================================================
 
@@ -195,12 +203,12 @@ def _clean_env(var_name, default=""):
         return val.strip()
     return default
 
-TRADING212_READ_API_KEY = _clean_env("TRADING212_READ_API_KEY") or _clean_env("TRADING212_API_KEY") or "50449602ZuRbeYXanAFQpMLXmykBjHTHUdwca"
-TRADING212_READ_API_SECRET = _clean_env("TRADING212_READ_API_SECRET") or _clean_env("TRADING212_API_SECRET") or "JLLpB3OPODPJs26XbtBVvKKKIjX_AeavMVVLJ_zXuUA"
+TRADING212_READ_API_KEY = _clean_env("TRADING212_READ_API_KEY") or _clean_env("TRADING212_API_KEY")
+TRADING212_READ_API_SECRET = _clean_env("TRADING212_READ_API_SECRET") or _clean_env("TRADING212_API_SECRET")
 
 # Clé API EXÉCUTION / ROBOT (Permissions d'ordres : Passation, Modification, Annulation)
-TRADING212_EXEC_API_KEY = _clean_env("TRADING212_EXEC_API_KEY") or _clean_env("TRADING212_API_KEY") or "50449602ZwbaMTvzYOlnitShNPOCVmjQfyMdE"
-TRADING212_EXEC_API_SECRET = _clean_env("TRADING212_EXEC_API_SECRET") or _clean_env("TRADING212_API_SECRET") or "v_4r-L2KNEONX2P9vo5D3nhh0khJNBYryvsaKw_ne6A"
+TRADING212_EXEC_API_KEY = _clean_env("TRADING212_EXEC_API_KEY") or _clean_env("TRADING212_API_KEY")
+TRADING212_EXEC_API_SECRET = _clean_env("TRADING212_EXEC_API_SECRET") or _clean_env("TRADING212_API_SECRET")
 
 # Rétro-compatibilité
 TRADING212_API_KEY = TRADING212_READ_API_KEY
@@ -217,3 +225,40 @@ else:
 # ==============================================================================
 TELEGRAM_BOT_TOKEN = _clean_env("TELEGRAM_BOT_TOKEN", "")
 TELEGRAM_CHAT_ID = _clean_env("TELEGRAM_CHAT_ID", "")
+
+# ==============================================================================
+# --- 9. Intégration Alpaca (Agent 3 : Sniper & Scale USD) ---
+# ==============================================================================
+ALPACA_API_KEY = _clean_env("ALPACA_API_KEY", "")
+ALPACA_SECRET_KEY = _clean_env("ALPACA_SECRET_KEY", "")
+
+# Détection intelligente du mode Live vs Paper selon le préfixe de la clé :
+# - "AK..." -> Compte Alpaca Live Trading (Argent Réel) -> https://api.alpaca.markets
+# - "PK..." -> Compte Alpaca Paper Trading (Simulation) -> https://paper-api.alpaca.markets
+_default_alpaca_url = "https://api.alpaca.markets" if ALPACA_API_KEY.startswith("AK") else "https://paper-api.alpaca.markets"
+_raw_alpaca_endpoint = _clean_env("ALPACA_ENDPOINT", _default_alpaca_url)
+if _raw_alpaca_endpoint.endswith("/v2"):
+    ALPACA_BASE_URL = _raw_alpaca_endpoint[:-3].rstrip("/")
+else:
+    ALPACA_BASE_URL = _raw_alpaca_endpoint.rstrip("/")
+ALPACA_ENDPOINT = f"{ALPACA_BASE_URL}/v2"
+ALPACA_ENVELOPE_USD = float(_clean_env("ALPACA_ENVELOPE_USD", "10000.0"))
+
+# ==============================================================================
+# --- 10. Activation & Stand By des Agents IA ---
+# ==============================================================================
+# Agent 1 : Sniper Strict (Stand By demandé pour sécurisation)
+ENABLE_AGENT_1_SNIPER_STRICT = _clean_env("ENABLE_AGENT_1_SNIPER_STRICT", "false").lower() in ("true", "1", "yes")
+
+# Agent 2 : Sniper & Scale (Stand By demandé pour sécurisation)
+ENABLE_AGENT_2_SNIPER_SCALE = _clean_env("ENABLE_AGENT_2_SNIPER_SCALE", "false").lower() in ("true", "1", "yes")
+
+# Agent 3 : Alpaca Scale (Stand By demandé pour sécurisation — évite tout conflit avec Agent 4 Live)
+ENABLE_AGENT_3_ALPACA_SCALE = _clean_env("ENABLE_AGENT_3_ALPACA_SCALE", "false").lower() in ("true", "1", "yes")
+
+# Agent 4 : Alpaca Live Réel (100% Découplé, Argent Réel)
+ENABLE_AGENT_4_ALPACA_LIVE = _clean_env("ENABLE_AGENT_4_ALPACA_LIVE", "true").lower() in ("true", "1", "yes")
+ALPACA_LIVE_ENVELOPE_USD = float(_clean_env("ALPACA_LIVE_ENVELOPE_USD", "1000.0"))
+ALPACA_ADMIN_PIN = _clean_env("ALPACA_ADMIN_PIN", "")
+ALPACA_TELEGRAM_BOT_TOKEN = _clean_env("ALPACA_TELEGRAM_BOT_TOKEN", TELEGRAM_BOT_TOKEN)
+ALPACA_TELEGRAM_CHAT_ID = _clean_env("ALPACA_TELEGRAM_CHAT_ID", TELEGRAM_CHAT_ID)

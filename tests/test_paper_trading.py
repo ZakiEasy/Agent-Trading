@@ -2,6 +2,14 @@ import pytest
 from src.paper_trading_engine import execute_paper_trade, get_paper_account
 
 
+@pytest.fixture(autouse=True)
+def enable_paper_agents_by_default(mocker):
+    """Active les agents paper dans les tests métier (le garde-fou standby est testé séparément)."""
+    mocker.patch("src.paper_trading_engine.ENABLE_AGENT_1_SNIPER_STRICT", True)
+    mocker.patch("src.paper_trading_engine.ENABLE_AGENT_2_SNIPER_SCALE", True)
+    mocker.patch("src.paper_trading_engine.ENABLE_AGENT_3_ALPACA_SCALE", True)
+
+
 @pytest.fixture
 def mock_db_connection(mocker):
     # Mock get_paper_account directly to simulate sufficient funds
@@ -186,4 +194,86 @@ def test_execute_paper_trade_eur_does_not_block_usd(mocker):
     result = execute_paper_trade(proposal)
     assert result["status"] == "success"
     assert result["strategy"] == "sniper_scale"
+
+
+def test_execute_paper_trade_alpaca_scale_success(mocker):
+    mocker.patch(
+        "src.paper_trading_engine.get_paper_account",
+        return_value={"id": 3, "strategy": "alpaca_scale", "balance_eur": 0.0, "balance_usd": 10000.0, "initial_usd": 10000.0},
+    )
+    mock_conn = mocker.MagicMock()
+    mock_cursor = mocker.MagicMock()
+    mock_cursor.fetchall.return_value = []
+    mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
+    mocker.patch(
+        "src.paper_trading_engine.get_db_connection",
+        return_value=mocker.MagicMock(
+            __enter__=mocker.MagicMock(return_value=mock_conn)
+        ),
+    )
+    mocker.patch(
+        "src.alpaca_connector.is_symbol_tradable_on_alpaca",
+        return_value=(True, "OK"),
+    )
+    mocker.patch(
+        "src.alpaca_connector.place_alpaca_order",
+        return_value={"success": True, "order_id": "alpaca-test-123", "status": "accepted"},
+    )
+
+    proposal = {
+        "symbol": "AAPL",
+        "entry_price": 200.0,
+        "currency": "USD",
+        "strategy": "alpaca_scale",
+        "scale_plan": {
+            "p_t1": 200.0,
+            "b_t1": 500.0,
+            "p_t2": 190.0,
+            "b_t2": 700.0,
+            "p_t3": 180.0,
+            "b_t3": 800.0,
+            "macro_sl": 160.0,
+            "tp_nominal": 210.0,
+            "tp_lissage": 195.0,
+        },
+    }
+
+    result = execute_paper_trade(proposal)
+    assert result["status"] == "success"
+    assert result["strategy"] == "alpaca_scale"
+    assert result["alpaca_order_id"] == "alpaca-test-123"
+
+
+def test_execute_paper_trade_alpaca_scale_rejects_non_usd(mocker):
+    mocker.patch(
+        "src.paper_trading_engine.get_paper_account",
+        return_value={"id": 3, "strategy": "alpaca_scale", "balance_eur": 0.0, "balance_usd": 10000.0, "initial_usd": 10000.0},
+    )
+
+    proposal = {
+        "symbol": "MC.PA",
+        "entry_price": 600.0,
+        "currency": "EUR",
+        "strategy": "alpaca_scale",
+        "scale_plan": {
+            "p_t1": 600.0,
+            "b_t1": 500.0,
+        },
+    }
+
+    result = execute_paper_trade(proposal)
+    assert result["status"] == "error"
+    assert "actions en USD" in result["message"]
+
+
+def test_execute_paper_trade_standby_guard(mocker):
+    """Vérifie que les agents en mode STAND BY bloquent bien toute exécution sans bypass_standby."""
+    mocker.patch("src.paper_trading_engine.ENABLE_AGENT_1_SNIPER_STRICT", False)
+    mocker.patch("src.paper_trading_engine.ENABLE_AGENT_2_SNIPER_SCALE", False)
+    mocker.patch("src.paper_trading_engine.ENABLE_AGENT_3_ALPACA_SCALE", False)
+
+    for strat in ("sniper_strict", "sniper_scale", "alpaca_scale"):
+        res = execute_paper_trade({"symbol": "AAPL", "currency": "USD", "strategy": strat})
+        assert res["status"] == "standby"
+        assert "STAND BY" in res["message"]
 

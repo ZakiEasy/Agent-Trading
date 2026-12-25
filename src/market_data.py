@@ -134,9 +134,20 @@ COMPANY_NAMES = {
     "RTX": "RTX Corporation",
     "SPCX.US": "SpaceX Private",
     "MERCK KGAA": "Merck KGaA",
+    "ABB.SE": "ABB Ltd",
+    "ABB.ST": "ABB Ltd",
+    "NESTLE": "Nestlé S.A.",
+    "NESN.SW": "Nestlé S.A.",
+    "UNV0": "Unilever PLC",
+    "UNA.AS": "Unilever PLC",
+    "AIR.PA": "Airbus SE",
+    "MC.PA": "LVMH Moët Hennessy Louis Vuitton",
 }
 
 TICKER_ALIASES = {
+    "ABB.SE": "ABB.ST",
+    "NESTLE": "NESN.SW",
+    "UNV0": "UNA.AS",
     "MERCK KGAA": "MRK.DE",
     "MERCK_KGAA": "MRK.DE",
     "MERCK": "MRK.DE",
@@ -167,6 +178,7 @@ TICKER_ALIASES = {
     "STM.FR": "STMPA.PA",
     "TTE.FR": "TTE.PA",
 }
+
 
 
 def resolve_ticker_symbol(ticker_symbol):

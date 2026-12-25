@@ -1057,7 +1057,8 @@ def detect_opening_manipulation_sniper(
 
         if symbol:
             try:
-                t_obj = yf.Ticker(symbol)
+                lookup_sniper = resolve_ticker_symbol(symbol)
+                t_obj = yf.Ticker(lookup_sniper)
                 m15_df = t_obj.history(period="5d", interval="15m")
                 if not m15_df.empty:
                     dates = m15_df.index.normalize().unique()
@@ -1918,7 +1919,7 @@ def generate_8_step_protocol_analysis(sym, capital_total=None, force_refresh=Fal
     earnings_date_str = "Fenêtre > 10j (Aucun risque binaire immédiat)"
     no_earnings_10d = True
     try:
-        cal = yf.Ticker(sym).calendar
+        cal = yf.Ticker(lookup_sym).calendar
         ed = None
         if hasattr(cal, "get"):
             ed = cal.get("Earnings Date")
@@ -1958,7 +1959,7 @@ def generate_8_step_protocol_analysis(sym, capital_total=None, force_refresh=Fal
     )
     qqe = calculate_qqe(df["Close"]) if df is not None else {"buy_signal": False, "qqe_line": 50, "smoothed_rsi": 50}
     has_qqe_buy = qqe["buy_signal"]
-    news_data = fetch_and_analyze_live_news(sym, company_name, pullback_pct, rsi_val)
+    news_data = fetch_and_analyze_live_news(lookup_sym, company_name, pullback_pct, rsi_val)
     sentiment = compute_retail_sentiment_contrarian(df, info, rsi_val, pullback_pct)
     fibo = detect_fibonacci_confluence(df, curr_price)
     order_flow = detect_order_flow_exhaustion(df)
@@ -1975,9 +1976,9 @@ def generate_8_step_protocol_analysis(sym, capital_total=None, force_refresh=Fal
 
     # Détection de Manipulation Sniper M15 & ATR 14 D1 (Méthode A)
     sniper_data = detect_opening_manipulation_sniper(
-        df, symbol=sym, curr_price=curr_price, force_refresh=force_refresh
+        df, symbol=lookup_sym, curr_price=curr_price, force_refresh=force_refresh
     )
-    timing = sniper_data.get("execution_timing") or get_market_execution_timing(sym)
+    timing = sniper_data.get("execution_timing") or get_market_execution_timing(lookup_sym)
     has_sniper_signal = sniper_data["status"] == "ACHAT SNIPER OUVERTURE VALIDÉ"
     has_sniper_pending = sniper_data["status"] == "ATTENDRE REJET M5 (<90 MIN)"
     is_upward_expansion = sniper_data.get("is_upward_expansion", False)
@@ -1985,7 +1986,7 @@ def generate_8_step_protocol_analysis(sym, capital_total=None, force_refresh=Fal
     # Détection Sneaky Pivot M15 (Méthode B)
     sneaky_data = detect_sneaky_pivot_m15(
         df,
-        symbol=sym,
+        symbol=lookup_sym,
         curr_price=curr_price,
         timing=timing,
         force_refresh=force_refresh,

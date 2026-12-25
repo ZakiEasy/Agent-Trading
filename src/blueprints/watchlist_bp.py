@@ -16,73 +16,138 @@ import os
 logger = logging.getLogger(__name__)
 watchlist_bp = Blueprint("watchlist_bp", __name__)
 
-@watchlist_bp.route("/api/watchlist")
-def get_watchlist():
+def _load_complete_watchlist(force=False):
     """
-    Retourne la liste complète des actions de la Watchlist depuis Supabase avec fallback automatique
-    sur Google Sheets, le cache snapshot local ou la configuration locale si Supabase est vide ou inaccessible.
+    Source unique de vérité pour la Watchlist (76 actions).
+    Charge depuis la base de données PostgreSQL (public.watchlist),
+    avec complétion / fallback automatique depuis le cache snapshot local et DEFAULT_WATCHLIST.
+    Garantit une cohérence absolue (100% identiques) entre /api/watchlist et /api/watchlist/tickers.
     """
+    # 1. Charger depuis la base de données PostgreSQL
+    sb_wl = []
     try:
-        force = request.args.get("force", "false").lower() in ["true", "1", "yes"]
-        sb_wl = get_db_watchlist(only_active=True)
+        sb_wl = get_db_watchlist(only_active=True) or []
+    except Exception as db_err:
+        logger.warning(f"⚠️ get_db_watchlist non disponible: {db_err}")
+        sb_wl = []
 
-        # Charger le snapshot local persistant si existant
-        local_snapshot_file = BASE_DIR / "data" / "watchlist_snapshot.json"
-        local_items = []
-        if local_snapshot_file.exists():
-            try:
-                with open(local_snapshot_file, "r", encoding="utf-8") as f:
-                    local_items = json.load(f)
-            except Exception:
-                local_items = []
+    # 2. Charger le snapshot local persistant
+    local_snapshot_file = BASE_DIR / "data" / "watchlist_snapshot.json"
+    local_items = []
+    if local_snapshot_file.exists():
+        try:
+            with open(local_snapshot_file, "r", encoding="utf-8") as f:
+                local_items = json.load(f)
+        except Exception as e:
+            logger.warning(f"⚠️ Erreur lecture snapshot {local_snapshot_file}: {e}")
+            local_items = []
 
-        if not sb_wl:
+    # 3. Fallback Google Sheets / DEFAULT_WATCHLIST si BDD et snapshot vides
+    if not sb_wl and not local_items:
+        try:
             from src.sheets_connector import (
                 read_watchlist_from_sheets,
                 read_sharia_statuses_from_sheets,
             )
-
             sheet_tickers = read_watchlist_from_sheets(force_refresh=force) or []
             sharia_map = read_sharia_statuses_from_sheets(force_refresh=force) or {}
+        except Exception:
+            sheet_tickers = []
+            sharia_map = {}
 
-            merged_tickers = (
-                list(dict.fromkeys(sheet_tickers + DEFAULT_WATCHLIST))
-                if sheet_tickers
-                else DEFAULT_WATCHLIST
+        merged_tickers = (
+            list(dict.fromkeys(sheet_tickers + DEFAULT_WATCHLIST))
+            if sheet_tickers
+            else DEFAULT_WATCHLIST
+        )
+        for sym in merged_tickers:
+            s = str(sym).strip().upper()
+            if not s or s.startswith("TOTAL") or s.startswith("TABLEAU"):
+                continue
+            cat_info = categorize_ticker(s)
+            is_pea = cat_info.get(
+                "is_pea",
+                s.endswith(".PA") or s.endswith(".DE") or s.endswith(".AS") or s.endswith(".MC"),
             )
-            sb_wl = []
-            for sym in merged_tickers:
-                s = str(sym).strip().upper()
-                if not s or s.startswith("TOTAL") or s.startswith("TABLEAU"):
-                    continue
-                cat_info = categorize_ticker(s)
-                is_pea = cat_info.get(
-                    "is_pea",
-                    s.endswith(".PA") or s.endswith(".DE") or s.endswith(".AS"),
-                )
-                sb_wl.append(
-                    {
-                        "symbol": s,
-                        "name": get_company_name(s),
-                        "category": cat_info.get("category", "Autres"),
-                        "category_icon": cat_info.get("category_icon", "📦"),
-                        "is_pea": is_pea,
-                        "account_type": "🇫🇷 PEA" if is_pea else "CTO (US)",
-                        "sharia_status": sharia_map.get(s, "CONFORME"),
-                        "currency": "EUR" if is_pea else "USD",
-                        "is_active": True,
-                    }
-                )
+            sb_wl.append(
+                {
+                    "symbol": s,
+                    "name": get_company_name(s),
+                    "category": cat_info.get("category", "Autres"),
+                    "category_icon": cat_info.get("category_icon", "📦"),
+                    "is_pea": is_pea,
+                    "account_type": "🇫🇷 PEA" if is_pea else "CTO (US)",
+                    "sharia_status": sharia_map.get(s, "CONFORME"),
+                    "currency": "EUR" if is_pea else "USD",
+                    "is_active": True,
+                }
+            )
 
-        if local_items:
-            existing_syms = set(str(item.get("symbol", "")).upper() for item in sb_wl)
-            for l_item in local_items:
-                l_sym = str(l_item.get("symbol", "")).upper()
-                if l_sym and l_sym not in existing_syms:
-                    sb_wl.append(l_item)
-                    existing_syms.add(l_sym)
+    # 4. Fusionner avec le snapshot local pour tout titre manquant
+    existing_syms = set(str(item.get("symbol", "")).upper() for item in sb_wl)
+    if local_items:
+        for l_item in local_items:
+            l_sym = str(l_item.get("symbol", "")).upper()
+            if l_sym and l_sym not in existing_syms:
+                sb_wl.append(l_item)
+                existing_syms.add(l_sym)
 
-        return safe_jsonify({"success": True, "watchlist": sb_wl, "count": len(sb_wl)})
+    # 5. Normalisation et enrichissement standardisé de chaque item
+    normalized_list = []
+    seen = set()
+    for item in sb_wl:
+        s = str(item.get("symbol", "")).strip().upper()
+        if not s or s in seen:
+            continue
+        seen.add(s)
+
+        cat_info = categorize_ticker(s)
+        is_pea = (
+            item.get("is_pea")
+            if item.get("is_pea") is not None
+            else (
+                s.endswith(".PA")
+                or s.endswith(".DE")
+                or s.endswith(".AS")
+                or s.endswith(".MC")
+            )
+        )
+        account_type = item.get("account_type") or ("🇫🇷 PEA" if is_pea else "CTO (US)")
+        name = item.get("name") or get_company_name(s)
+        category = item.get("category") or cat_info.get("category", "Autres")
+        category_icon = item.get("category_icon") or cat_info.get("category_icon", "📦")
+        sharia = item.get("sharia_status") or item.get("sharia") or "CONFORME"
+        currency = item.get("currency") or ("EUR" if is_pea else "USD")
+
+        normalized_list.append(
+            {
+                "symbol": s,
+                "name": name,
+                "category": category,
+                "category_icon": category_icon,
+                "is_pea": is_pea,
+                "account_type": account_type,
+                "sharia_status": sharia,
+                "sharia": sharia,
+                "currency": currency,
+                "price": item.get("price", 0.0),
+                "is_active": True,
+            }
+        )
+
+    normalized_list.sort(key=lambda x: x["symbol"])
+    return normalized_list
+
+
+@watchlist_bp.route("/api/watchlist")
+def get_watchlist():
+    """
+    Retourne la liste complète des actions de la Watchlist depuis la source unique de vérité.
+    """
+    try:
+        force = request.args.get("force", "false").lower() in ["true", "1", "yes"]
+        items = _load_complete_watchlist(force=force)
+        return safe_jsonify({"success": True, "watchlist": items, "count": len(items)})
     except Exception as e:
         logger.error(f"Erreur get_watchlist: {e}")
         return safe_jsonify({"success": False, "error": str(e), "watchlist": []}, 500)
@@ -275,118 +340,27 @@ def remove_watchlist_ticker():
 @watchlist_bp.route("/api/watchlist/tickers")
 def get_watchlist_tickers():
     """
-    Retourne la liste des tickers de la Watchlist avec leurs métadonnées depuis Supabase
-    (avec fallback automatique sur le snapshot local et Google Sheets/DEFAULT_WATCHLIST)
+    Retourne la liste des tickers de la Watchlist avec leurs métadonnées depuis la source unique de vérité
     pour initialiser l'affichage instantanément avant le scan par lots.
     """
     try:
         force = request.args.get("force", "false").lower() in ["true", "1", "yes"]
-
-        try:
-            sb_wl = get_db_watchlist(only_active=True)
-        except Exception as db_err:
-            return safe_jsonify(
-                {
-                    "success": False,
-                    "error": f"Erreur de connexion Supabase: {str(db_err)}",
-                    "tickers": [],
-                },
-                500,
-            )
-
-        # Charger le snapshot local persistant si existant
-        local_snapshot_file = os.path.join(
-            os.path.dirname(os.path.abspath(__file__)),
-            "data",
-            "watchlist_snapshot.json",
-        )
-        local_items = []
-        if os.path.exists(local_snapshot_file):
-            try:
-                with open(local_snapshot_file, "r", encoding="utf-8") as f:
-                    local_items = json.load(f)
-            except Exception:
-                local_items = []
-
-        if not sb_wl:
-            from src.sheets_connector import (
-                read_watchlist_from_sheets,
-                read_sharia_statuses_from_sheets,
-            )
-
-            sheet_tickers = read_watchlist_from_sheets(force_refresh=force) or []
-            sharia_map = read_sharia_statuses_from_sheets(force_refresh=force) or {}
-
-            merged_tickers = (
-                list(dict.fromkeys(sheet_tickers + DEFAULT_WATCHLIST))
-                if sheet_tickers
-                else DEFAULT_WATCHLIST
-            )
-            sb_wl = []
-            for sym in merged_tickers:
-                s = str(sym).strip().upper()
-                if not s or s.startswith("TOTAL") or s.startswith("TABLEAU"):
-                    continue
-                cat_info = categorize_ticker(s)
-                is_pea = cat_info.get(
-                    "is_pea",
-                    s.endswith(".PA") or s.endswith(".DE") or s.endswith(".AS"),
-                )
-                sb_wl.append(
-                    {
-                        "symbol": s,
-                        "name": get_company_name(s),
-                        "category": cat_info.get("category", "Autres"),
-                        "category_icon": cat_info.get("category_icon", "📦"),
-                        "is_pea": is_pea,
-                        "account_type": "🇫🇷 PEA" if is_pea else "CTO (US)",
-                        "sharia_status": sharia_map.get(s, "CONFORME"),
-                        "currency": "EUR" if is_pea else "USD",
-                        "is_active": True,
-                    }
-                )
-
-        if local_items:
-            existing_syms = set(str(item.get("symbol", "")).upper() for item in sb_wl)
-            for l_item in local_items:
-                l_sym = str(l_item.get("symbol", "")).upper()
-                if l_sym and l_sym not in existing_syms:
-                    sb_wl.append(l_item)
-                    existing_syms.add(l_sym)
-        tickers_data = []
-        for item in sb_wl:
-            s = str(item.get("symbol", "")).strip().upper()
-            if not s:
-                continue
-            cat = categorize_ticker(s)
-            is_pea = (
-                item.get("is_pea")
-                if item.get("is_pea") is not None
-                else (
-                    s.endswith(".PA")
-                    or s.endswith(".DE")
-                    or s.endswith(".AS")
-                    or s.endswith(".MC")
-                )
-            )
-            acc_type = item.get("account_type") or ("🇫🇷 PEA" if is_pea else "CTO (US)")
-            tickers_data.append(
-                {
-                    "symbol": s,
-                    "name": item.get("name") or get_company_name(s),
-                    "category": item.get("category") or cat.get("category", "Autres"),
-                    "category_icon": item.get("category_icon")
-                    or cat.get("category_icon", "📦"),
-                    "is_pea": is_pea,
-                    "account_type": acc_type,
-                    "sharia": item.get("sharia_status")
-                    or item.get("sharia")
-                    or "CONFORME",
-                }
-            )
-
+        items = _load_complete_watchlist(force=force)
+        tickers_data = [
+            {
+                "symbol": it["symbol"],
+                "name": it["name"],
+                "category": it["category"],
+                "category_icon": it["category_icon"],
+                "is_pea": it["is_pea"],
+                "account_type": it["account_type"],
+                "sharia": it["sharia_status"],
+            }
+            for it in items
+        ]
         return safe_jsonify(
             {"success": True, "tickers": tickers_data, "count": len(tickers_data)}
         )
     except Exception as e:
+        logger.error(f"Erreur get_watchlist_tickers: {e}")
         return safe_jsonify({"success": False, "error": str(e), "tickers": []}, 500)

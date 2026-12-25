@@ -623,3 +623,4 @@ class OrderGuardrailsEngine:
 
 # Instance globale des garde-fous
 guardrails_engine = OrderGuardrailsEngine()
+OrderGuardrails = OrderGuardrailsEngine

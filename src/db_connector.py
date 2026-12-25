@@ -24,6 +24,8 @@ import logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("agent_trading.supabase")
 
+from src.utils.retry_utils import db_retry, execute_with_retry
+
 # Configuration Database
 DB_PROJECT_REF = os.getenv("DB_PROJECT_REF", "")
 DB_URL = os.getenv("DB_URL", "")
@@ -34,17 +36,54 @@ DB_USER = os.getenv("DB_USER", "agent_trading_user")
 DB_PASSWORD = os.getenv("DB_PASSWORD", "LAk4UUk@Tfs@9qC")
 
 
-def get_db_connection():
-    """Crée et retourne une connexion PostgreSQL directe à Supabase."""
+def get_db_connection(max_retries=4, initial_delay=1.0):
+    """Crée et retourne une connexion PostgreSQL directe avec retry incrémental (3-4 tentatives)."""
     if not psycopg2:
         raise RuntimeError("psycopg2 non installé")
-    return psycopg2.connect(
-        host=DB_HOST,
-        port=DB_PORT,
-        user=DB_USER,
-        password=DB_PASSWORD,
-        dbname=DB_NAME,
-        connect_timeout=10,
+    
+    def _create_conn():
+        return psycopg2.connect(
+            host=DB_HOST,
+            port=DB_PORT,
+            user=DB_USER,
+            password=DB_PASSWORD,
+            dbname=DB_NAME,
+            connect_timeout=10,
+        )
+
+    return execute_with_retry(
+        _create_conn,
+        max_retries=max_retries,
+        initial_delay=initial_delay,
+        backoff=2.0,
+        op_name="get_db_connection",
+    )
+
+
+def run_db_transaction(callback, max_retries=4, initial_delay=1.0):
+    """
+    Exécute un bloc transactionnel atomique avec retry incrémental.
+    Garantit commit ou rollback propre, et fermeture de la connexion.
+    """
+    def _tx():
+        conn = get_db_connection(max_retries=1)
+        try:
+            with conn:
+                with conn.cursor(cursor_factory=RealDictCursor) as cur:
+                    result = callback(cur, conn)
+            return result
+        finally:
+            try:
+                conn.close()
+            except:
+                pass
+
+    return execute_with_retry(
+        _tx,
+        max_retries=max_retries,
+        initial_delay=initial_delay,
+        backoff=2.0,
+        op_name=getattr(callback, "__name__", "db_transaction"),
     )
 
 
@@ -1512,3 +1551,458 @@ def mark_signal_executed(signal_id):
         return False
     finally:
         conn.close()
+
+
+# ==============================================================================
+# --- AGENT 4 : ALPACA LIVE TRADING (TABLES & ACCÈS DÉDIÉS) ---
+# ==============================================================================
+
+def init_alpaca_live_tables():
+    """
+    Initialise les tables dédiées et indépendantes pour l'Agent 4 (Alpaca Trading Réel).
+    Garantit zéro interférence avec le Paper Trading ou les autres agents.
+    """
+    if not psycopg2:
+        return False
+
+    ddl = """
+    -- 1. Configuration sécurisée de l'Agent 4 Alpaca Réel
+    CREATE TABLE IF NOT EXISTS public.alpaca_live_config (
+        id INT PRIMARY KEY DEFAULT 1,
+        capital_envelope_usd NUMERIC(12, 2) DEFAULT 1000.00,
+        max_allocation_per_trade_pct NUMERIC(5, 2) DEFAULT 20.00,
+        r_max_risk_pct NUMERIC(5, 2) DEFAULT 1.00,
+        daily_circuit_breaker_pct NUMERIC(5, 2) DEFAULT 3.00,
+        time_stop_days INT DEFAULT 20,
+        require_human_validation_for_stops BOOLEAN DEFAULT TRUE,
+        trading_enabled BOOLEAN DEFAULT TRUE,
+        defensive_mode_manual BOOLEAN DEFAULT FALSE,
+        defensive_mode_auto_macro BOOLEAN DEFAULT TRUE,
+        admin_pin_hash VARCHAR(128) NOT NULL DEFAULT 'd033e22ae348aeb5660fc2140aec35850c4da997', -- Default sha1/placeholder, updated by admin
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+        CONSTRAINT single_row CHECK (id = 1)
+    );
+
+    ALTER TABLE public.alpaca_live_config ADD COLUMN IF NOT EXISTS defensive_mode_manual BOOLEAN DEFAULT FALSE;
+    ALTER TABLE public.alpaca_live_config ADD COLUMN IF NOT EXISTS defensive_mode_auto_macro BOOLEAN DEFAULT TRUE;
+
+    -- Insertion de la configuration par défaut si absente
+    INSERT INTO public.alpaca_live_config (id, capital_envelope_usd, trading_enabled)
+    VALUES (1, 1000.00, TRUE)
+    ON CONFLICT (id) DO NOTHING;
+
+    -- 2. Positions Réelles de l'Agent 4
+    CREATE TABLE IF NOT EXISTS public.alpaca_live_positions (
+        id SERIAL PRIMARY KEY,
+        proposal_id VARCHAR(100) UNIQUE NOT NULL,
+        symbol VARCHAR(20) NOT NULL,
+        status VARCHAR(40) DEFAULT 'OPEN_T1', -- OPEN_T1, T2_ACTIVE, T3_ACTIVE, TP1_HIT, PENDING_STOP_APPROVAL, CLOSED, STOP_BE, STOPPED, CLOSED_TIME_STOP
+        entry_price NUMERIC(12, 4) NOT NULL,
+        quantity NUMERIC(12, 4) NOT NULL,
+        current_price NUMERIC(12, 4) NOT NULL,
+        nominal_invested NUMERIC(12, 2) NOT NULL,
+        stop_loss_price NUMERIC(12, 4) NOT NULL,
+        tp1_price NUMERIC(12, 4) NOT NULL,
+        tp2_price NUMERIC(12, 4) NOT NULL,
+        realized_pnl NUMERIC(12, 2) DEFAULT 0.00,
+        unrealized_pnl NUMERIC(12, 2) DEFAULT 0.00,
+        tranches_info JSONB,
+        last_tranche_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+        alpaca_position_id VARCHAR(100),
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+        closed_at TIMESTAMP WITH TIME ZONE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_alpaca_live_pos_status ON public.alpaca_live_positions(status);
+    CREATE INDEX IF NOT EXISTS idx_alpaca_live_pos_symbol ON public.alpaca_live_positions(symbol);
+
+    -- 3. Audit des Ordres Réels Alpaca
+    CREATE TABLE IF NOT EXISTS public.alpaca_live_orders (
+        id SERIAL PRIMARY KEY,
+        alpaca_order_id VARCHAR(100) UNIQUE,
+        client_order_id VARCHAR(100),
+        symbol VARCHAR(20) NOT NULL,
+        side VARCHAR(10) NOT NULL,
+        order_type VARCHAR(20) NOT NULL,
+        qty NUMERIC(12, 4) NOT NULL,
+        filled_qty NUMERIC(12, 4) DEFAULT 0,
+        filled_avg_price NUMERIC(12, 4),
+        status VARCHAR(30) NOT NULL,
+        raw_payload JSONB,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+    );
+
+    -- 4. Rapports d'Audit Quotidien de Réconciliation
+    CREATE TABLE IF NOT EXISTS public.alpaca_live_daily_audits (
+        id SERIAL PRIMARY KEY,
+        audit_date DATE NOT NULL UNIQUE,
+        status VARCHAR(20) NOT NULL, -- OK, DISCREPANCY, WARNING
+        local_positions_count INT DEFAULT 0,
+        alpaca_positions_count INT DEFAULT 0,
+        orders_matched_count INT DEFAULT 0,
+        inconsistencies JSONB,
+        summary_report TEXT,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+    );
+
+    -- 5. Journal d'Audit de Sécurité (Modifications des paramètres)
+    CREATE TABLE IF NOT EXISTS public.alpaca_live_audit_log (
+        id SERIAL PRIMARY KEY,
+        action VARCHAR(50) NOT NULL,
+        ip_address VARCHAR(50),
+        details JSONB,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+    );
+
+    -- 6. Signaux Générés Spécifiquement pour l'Agent 4
+    CREATE TABLE IF NOT EXISTS public.alpaca_live_signals (
+        id SERIAL PRIMARY KEY,
+        symbol VARCHAR(20) NOT NULL,
+        signal_type VARCHAR(50) NOT NULL,
+        current_price NUMERIC(12, 4),
+        confluence_score NUMERIC(5, 2),
+        plan JSONB,
+        action_plan TEXT,
+        executed BOOLEAN DEFAULT FALSE,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+    );
+    """
+    try:
+        with get_db_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(ddl)
+                conn.commit()
+                logger.info("✅ Tables Agent 4 Alpaca Live initialisées avec succès dans PostgreSQL.")
+                return True
+    except Exception as e:
+        logger.error(f"❌ Erreur init_alpaca_live_tables : {e}")
+        return False
+
+
+def get_alpaca_live_config():
+    """Charge la configuration persistante de l'Agent 4."""
+    try:
+        with get_db_connection() as conn:
+            with conn.cursor(cursor_factory=RealDictCursor) as cur:
+                cur.execute("SELECT * FROM public.alpaca_live_config WHERE id = 1 LIMIT 1;")
+                row = cur.fetchone()
+                if row:
+                    d = dict(row)
+                    d.setdefault("defensive_mode_manual", False)
+                    d.setdefault("defensive_mode_auto_macro", True)
+                    return d
+                return {
+                    "capital_envelope_usd": 1000.0,
+                    "max_allocation_per_trade_pct": 20.0,
+                    "r_max_risk_pct": 1.0,
+                    "daily_circuit_breaker_pct": 3.0,
+                    "time_stop_days": 20,
+                    "require_human_validation_for_stops": True,
+                    "trading_enabled": True,
+                    "defensive_mode_manual": False,
+                    "defensive_mode_auto_macro": True,
+                    "admin_pin_hash": "",
+                }
+    except Exception as e:
+        logger.error(f"Erreur get_alpaca_live_config : {e}")
+        return {}
+
+
+def update_alpaca_live_config(patch_dict):
+    """Met à jour un ou plusieurs champs de la configuration sécurisée."""
+    if not patch_dict:
+        return False
+    try:
+        fields = []
+        values = []
+        for k, v in patch_dict.items():
+            if k in (
+                "capital_envelope_usd",
+                "max_allocation_per_trade_pct",
+                "r_max_risk_pct",
+                "daily_circuit_breaker_pct",
+                "time_stop_days",
+                "require_human_validation_for_stops",
+                "trading_enabled",
+                "defensive_mode_manual",
+                "defensive_mode_auto_macro",
+                "admin_pin_hash",
+            ):
+                fields.append(f"{k} = %s")
+                values.append(v)
+
+        if not fields:
+            return False
+
+        fields.append("updated_at = NOW()")
+        sql = f"UPDATE public.alpaca_live_config SET {', '.join(fields)} WHERE id = 1;"
+        with get_db_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(sql, tuple(values))
+                conn.commit()
+                return True
+    except Exception as e:
+        logger.error(f"Erreur update_alpaca_live_config : {e}")
+        return False
+
+
+def get_alpaca_live_positions(active_only=True):
+    """Récupère les positions réelles de l'Agent 4."""
+    try:
+        with get_db_connection() as conn:
+            with conn.cursor(cursor_factory=RealDictCursor) as cur:
+                if active_only:
+                    cur.execute("""
+                        SELECT * FROM public.alpaca_live_positions
+                        WHERE status IN ('OPEN_T1', 'T2_ACTIVE', 'T3_ACTIVE', 'TP1_HIT', 'TP2_HIT', 'PENDING_STOP_APPROVAL')
+                        ORDER BY updated_at DESC;
+                    """)
+                else:
+                    cur.execute("""
+                        SELECT * FROM public.alpaca_live_positions
+                        ORDER BY id DESC LIMIT 100;
+                    """)
+                return [dict(r) for r in cur.fetchall()]
+    except Exception as e:
+        logger.error(f"Erreur get_alpaca_live_positions : {e}")
+        return []
+
+
+def get_alpaca_live_position_by_proposal(proposal_id):
+    """Récupère une position par son proposal_id unique."""
+    try:
+        with get_db_connection() as conn:
+            with conn.cursor(cursor_factory=RealDictCursor) as cur:
+                cur.execute(
+                    "SELECT * FROM public.alpaca_live_positions WHERE proposal_id = %s LIMIT 1;",
+                    (proposal_id,),
+                )
+                row = cur.fetchone()
+                return dict(row) if row else None
+    except Exception as e:
+        logger.error(f"Erreur get_alpaca_live_position_by_proposal : {e}")
+        return None
+
+
+def get_alpaca_live_position_by_symbol(symbol):
+    """Récupère la position active pour un symbole donné."""
+    try:
+        with get_db_connection() as conn:
+            with conn.cursor(cursor_factory=RealDictCursor) as cur:
+                cur.execute("""
+                    SELECT * FROM public.alpaca_live_positions
+                    WHERE UPPER(symbol) = %s AND status IN ('OPEN_T1', 'T2_ACTIVE', 'T3_ACTIVE', 'TP1_HIT', 'TP2_HIT', 'PENDING_STOP_APPROVAL')
+                    ORDER BY id DESC LIMIT 1;
+                """, (symbol.upper().strip(),))
+                row = cur.fetchone()
+                return dict(row) if row else None
+    except Exception as e:
+        logger.error(f"Erreur get_alpaca_live_position_by_symbol : {e}")
+        return None
+
+
+def save_or_update_alpaca_live_position(data):
+    """Enregistre ou met à jour une position dans alpaca_live_positions."""
+    proposal_id = data.get("proposal_id")
+    if not proposal_id:
+        return False
+    try:
+        with get_db_connection() as conn:
+            with conn.cursor(cursor_factory=RealDictCursor) as cur:
+                tranches_json = json.dumps(data.get("tranches_info")) if isinstance(data.get("tranches_info"), (dict, list)) else data.get("tranches_info")
+                cur.execute("""
+                    INSERT INTO public.alpaca_live_positions (
+                        proposal_id, symbol, status, entry_price, quantity, current_price,
+                        nominal_invested, stop_loss_price, tp1_price, tp2_price,
+                        realized_pnl, unrealized_pnl, tranches_info, last_tranche_at, alpaca_position_id, created_at, updated_at
+                    ) VALUES (
+                        %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, COALESCE(%s, NOW()), %s, NOW(), NOW()
+                    )
+                    ON CONFLICT (proposal_id) DO UPDATE SET
+                        status = EXCLUDED.status,
+                        entry_price = EXCLUDED.entry_price,
+                        quantity = EXCLUDED.quantity,
+                        current_price = EXCLUDED.current_price,
+                        nominal_invested = EXCLUDED.nominal_invested,
+                        stop_loss_price = EXCLUDED.stop_loss_price,
+                        tp1_price = EXCLUDED.tp1_price,
+                        tp2_price = EXCLUDED.tp2_price,
+                        realized_pnl = EXCLUDED.realized_pnl,
+                        unrealized_pnl = EXCLUDED.unrealized_pnl,
+                        tranches_info = COALESCE(EXCLUDED.tranches_info, public.alpaca_live_positions.tranches_info),
+                        last_tranche_at = COALESCE(EXCLUDED.last_tranche_at, public.alpaca_live_positions.last_tranche_at),
+                        alpaca_position_id = COALESCE(EXCLUDED.alpaca_position_id, public.alpaca_live_positions.alpaca_position_id),
+                        closed_at = CASE WHEN EXCLUDED.status IN ('CLOSED', 'STOP_BE', 'STOPPED', 'CLOSED_TIME_STOP') THEN NOW() ELSE public.alpaca_live_positions.closed_at END,
+                        updated_at = NOW();
+                """, (
+                    proposal_id,
+                    data.get("symbol"),
+                    data.get("status", "OPEN_T1"),
+                    float(data.get("entry_price", 0.0)),
+                    float(data.get("quantity", 0.0)),
+                    float(data.get("current_price", 0.0)),
+                    float(data.get("nominal_invested", 0.0)),
+                    float(data.get("stop_loss_price", 0.0)),
+                    float(data.get("tp1_price", 0.0)),
+                    float(data.get("tp2_price", 0.0)),
+                    float(data.get("realized_pnl", 0.0)),
+                    float(data.get("unrealized_pnl", 0.0)),
+                    tranches_json,
+                    data.get("last_tranche_at"),
+                    data.get("alpaca_position_id"),
+                ))
+                conn.commit()
+                return True
+    except Exception as e:
+        logger.error(f"Erreur save_or_update_alpaca_live_position : {e}")
+        return False
+
+
+def log_alpaca_live_order(order_dict):
+    """Enregistre un ordre réel dans public.alpaca_live_orders."""
+    try:
+        raw_json = json.dumps(order_dict.get("raw")) if isinstance(order_dict.get("raw"), (dict, list)) else None
+        with get_db_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    INSERT INTO public.alpaca_live_orders (
+                        alpaca_order_id, client_order_id, symbol, side, order_type, qty,
+                        filled_qty, filled_avg_price, status, raw_payload, created_at
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
+                    ON CONFLICT (alpaca_order_id) DO UPDATE SET
+                        status = EXCLUDED.status,
+                        filled_qty = EXCLUDED.filled_qty,
+                        filled_avg_price = EXCLUDED.filled_avg_price,
+                        raw_payload = COALESCE(EXCLUDED.raw_payload, public.alpaca_live_orders.raw_payload);
+                """, (
+                    order_dict.get("order_id"),
+                    order_dict.get("client_order_id"),
+                    order_dict.get("symbol"),
+                    order_dict.get("side", "buy"),
+                    order_dict.get("type", "market"),
+                    float(order_dict.get("qty", 0.0)),
+                    float(order_dict.get("filled_qty", 0.0)),
+                    float(order_dict.get("filled_avg_price", 0.0)) if order_dict.get("filled_avg_price") else None,
+                    order_dict.get("status", "new"),
+                    raw_json,
+                ))
+                conn.commit()
+                return True
+    except Exception as e:
+        logger.error(f"Erreur log_alpaca_live_order : {e}")
+        return False
+
+
+def get_recent_alpaca_live_orders(limit=50):
+    """Récupère les ordres récents de la table locale alpaca_live_orders."""
+    try:
+        with get_db_connection() as conn:
+            with conn.cursor(cursor_factory=RealDictCursor) as cur:
+                cur.execute("SELECT * FROM public.alpaca_live_orders ORDER BY id DESC LIMIT %s;", (limit,))
+                return [dict(r) for r in cur.fetchall()]
+    except Exception as e:
+        logger.error(f"Erreur get_recent_alpaca_live_orders : {e}")
+        return []
+
+
+def log_alpaca_live_audit(action, ip_address=None, details=None):
+    """Enregistre une entrée dans le journal d'audit de sécurité."""
+    try:
+        det_json = json.dumps(details) if isinstance(details, (dict, list)) else details
+        with get_db_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    INSERT INTO public.alpaca_live_audit_log (action, ip_address, details, created_at)
+                    VALUES (%s, %s, %s, NOW());
+                """, (action, ip_address, det_json))
+                conn.commit()
+                return True
+    except Exception as e:
+        logger.error(f"Erreur log_alpaca_live_audit : {e}")
+        return False
+
+
+def save_alpaca_live_daily_audit(audit_date, status, local_positions_count, alpaca_positions_count, orders_matched_count, inconsistencies, summary_report):
+    """Enregistre le résultat de l'audit quotidien de réconciliation."""
+    try:
+        inc_json = json.dumps(inconsistencies) if isinstance(inconsistencies, (dict, list)) else inconsistencies
+        with get_db_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    INSERT INTO public.alpaca_live_daily_audits (
+                        audit_date, status, local_positions_count, alpaca_positions_count,
+                        orders_matched_count, inconsistencies, summary_report, created_at
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, NOW())
+                    ON CONFLICT (audit_date) DO UPDATE SET
+                        status = EXCLUDED.status,
+                        local_positions_count = EXCLUDED.local_positions_count,
+                        alpaca_positions_count = EXCLUDED.alpaca_positions_count,
+                        orders_matched_count = EXCLUDED.orders_matched_count,
+                        inconsistencies = EXCLUDED.inconsistencies,
+                        summary_report = EXCLUDED.summary_report,
+                        created_at = NOW();
+                """, (
+                    audit_date,
+                    status,
+                    local_positions_count,
+                    alpaca_positions_count,
+                    orders_matched_count,
+                    inc_json,
+                    summary_report,
+                ))
+                conn.commit()
+                return True
+    except Exception as e:
+        logger.error(f"Erreur save_alpaca_live_daily_audit : {e}")
+        return False
+
+
+def get_recent_alpaca_live_daily_audits(limit=10):
+    """Récupère les derniers rapports d'audit quotidiens."""
+    try:
+        with get_db_connection() as conn:
+            with conn.cursor(cursor_factory=RealDictCursor) as cur:
+                cur.execute("SELECT * FROM public.alpaca_live_daily_audits ORDER BY audit_date DESC LIMIT %s;", (limit,))
+                return [dict(r) for r in cur.fetchall()]
+    except Exception as e:
+        logger.error(f"Erreur get_recent_alpaca_live_daily_audits : {e}")
+        return []
+
+
+def log_alpaca_live_signal(signal_dict):
+    """Enregistre un signal de trading qualifié spécifiquement pour l'Agent 4."""
+    try:
+        plan_json = json.dumps(signal_dict.get("plan")) if isinstance(signal_dict.get("plan"), (dict, list)) else signal_dict.get("plan")
+        with get_db_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    INSERT INTO public.alpaca_live_signals (
+                        symbol, signal_type, current_price, confluence_score, plan, action_plan, executed, created_at
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, NOW());
+                """, (
+                    signal_dict.get("symbol"),
+                    signal_dict.get("signal_type", "SNIPER_SCALE_USD"),
+                    float(signal_dict.get("current_price", 0.0)),
+                    float(signal_dict.get("confluence_score", 0.0)),
+                    plan_json,
+                    signal_dict.get("action_plan"),
+                    signal_dict.get("executed", False),
+                ))
+                conn.commit()
+                return True
+    except Exception as e:
+        logger.error(f"Erreur log_alpaca_live_signal : {e}")
+        return False
+
+
+def get_recent_alpaca_live_signals(limit=20):
+    """Récupère les signaux récents de l'Agent 4."""
+    try:
+        with get_db_connection() as conn:
+            with conn.cursor(cursor_factory=RealDictCursor) as cur:
+                cur.execute("SELECT * FROM public.alpaca_live_signals ORDER BY id DESC LIMIT %s;", (limit,))
+                return [dict(r) for r in cur.fetchall()]
+    except Exception as e:
+        logger.error(f"Erreur get_recent_alpaca_live_signals : {e}")
+        return []

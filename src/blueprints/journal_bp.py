@@ -1,4 +1,5 @@
 import os
+import json
 import re
 import math
 import time
@@ -63,6 +64,12 @@ from src.monitoring_engine import (
     get_system_metrics,
     run_compliance_audit,
     get_recent_logs as get_system_recent_logs,
+    get_full_monitoring_data,
+)
+from src.audit_weather_engine import (
+    generate_daily_audit,
+    get_stored_audits_list,
+    purge_old_audits,
 )
 from src.config import (
     BASE_DIR,
@@ -210,6 +217,60 @@ def api_robot_logs():
         limit = int(request.args.get("limit", 500))
         logs = get_robot_logs(limit=limit)
         return jsonify({"status": "success", "data": logs}), 200
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)}), 500
+
+@journal_bp.route("/api/monitoring/status", methods=["GET"])
+def api_monitoring_status():
+    """Synthèse complète du tableau de bord de monitoring."""
+    try:
+        data = get_full_monitoring_data()
+        return jsonify(data), 200
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)}), 500
+
+@journal_bp.route("/api/monitoring/audits", methods=["GET"])
+def api_monitoring_audits():
+    """Liste de tous les audits quotidiens archivés sur le serveur."""
+    try:
+        from src.audit_weather_engine import get_disk_usage_status
+        audits = get_stored_audits_list()
+        disk_status = get_disk_usage_status()
+        return jsonify({
+            "status": "success",
+            "audits": audits,
+            "data": audits,
+            "disk_status": disk_status,
+        }), 200
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)}), 500
+
+@journal_bp.route("/api/monitoring/audits/run_daily", methods=["POST", "GET"])
+def api_monitoring_run_daily_audit():
+    """Déclenche la génération immédiate de l'audit quotidien et de la météo."""
+    try:
+        target_date = request.args.get("date") or datetime.now().strftime("%Y-%m-%d")
+        result = generate_daily_audit(target_date)
+        return jsonify({
+            "status": "success",
+            "date": target_date,
+            "audit": result,
+            "data": result,
+        }), 200
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)}), 500
+
+@journal_bp.route("/api/monitoring/audits/<audit_date>", methods=["GET"])
+def api_monitoring_audit_detail(audit_date):
+    """Récupère le détail d'un audit spécifique par sa date YYYY-MM-DD."""
+    try:
+        from pathlib import Path
+        audit_file = Path(BASE_DIR) / "data" / "audits" / f"audit_{audit_date}.json"
+        if not audit_file.exists():
+            return jsonify({"status": "error", "message": f"Audit {audit_date} introuvable"}), 404
+        with open(audit_file, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return jsonify({"status": "success", "audit": data, "data": data}), 200
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)}), 500
 

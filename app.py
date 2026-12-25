@@ -87,6 +87,7 @@ from src.blueprints.portfolio_bp import portfolio_bp
 from src.blueprints.trading212_bp import trading212_bp
 from src.blueprints.journal_bp import journal_bp
 from src.blueprints.scanner_bp import scanner_bp
+from src.blueprints.alpaca_live_bp import alpaca_live_bp
 from src.utils.api_utils import sanitize_for_json, safe_jsonify
 
 app.register_blueprint(paper_bp)
@@ -96,6 +97,7 @@ app.register_blueprint(portfolio_bp)
 app.register_blueprint(trading212_bp)
 app.register_blueprint(journal_bp)
 app.register_blueprint(scanner_bp)
+app.register_blueprint(alpaca_live_bp)
 app.secret_key = os.getenv("FLASK_SECRET_KEY", os.urandom(24))
 
 allowed_origins = os.getenv("CORS_ALLOWED_ORIGINS", "http://localhost:5050").split(",")

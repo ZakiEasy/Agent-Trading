@@ -499,3 +499,7 @@ def get_macro_barometer(force_refresh=False):
                 "Vérifier le calendrier économique réel avant d'engager du capital."
             ],
         }
+
+
+# Alias de compatibilité pour le baromètre et régime de marché
+get_market_regime = get_macro_barometer
