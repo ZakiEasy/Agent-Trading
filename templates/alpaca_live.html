@@ -1,0 +1,1703 @@
+<!DOCTYPE html>
+<html lang="fr" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Agent 4 : Alpaca Live Trading Réel | Agent Trading</title>
+  <link rel="icon" type="image/x-icon" href="/static/favicon.ico">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            brand: {
+              50: '#f0fdf4',
+              500: '#22c55e',
+              600: '#16a34a',
+              700: '#15803d',
+            },
+            dark: {
+              900: '#090d16',
+              850: '#0f172a',
+              800: '#1e293b',
+              700: '#334155',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      background-color: #090d16;
+      color: #f1f5f9;
+      font-family: 'Inter', sans-serif;
+    }
+    .glass-panel {
+      background: rgba(30, 41, 59, 0.65);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .glass-card {
+      background: rgba(15, 23, 42, 0.75);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+    }
+    .badge-live {
+      background: rgba(34, 197, 94, 0.15);
+      border: 1px solid rgba(34, 197, 94, 0.4);
+      color: #4ade80;
+    }
+    .pulse-live {
+      box-shadow: 0 0 15px rgba(34, 197, 94, 0.35);
+      animation: pulseGlow 2.5s infinite;
+    }
+    @keyframes pulseGlow {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.75; transform: scale(1.02); }
+    }
+    [v-cloak] { display: none; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- HEADER NAVIGATION -->
+  <header class="border-b border-slate-800 bg-slate-950/80 sticky top-0 z-40 backdrop-blur-md">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 sm:py-0 min-h-[4rem] flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center space-x-3 sm:space-x-4">
+        <a href="/" class="flex items-center space-x-1.5 sm:space-x-2 text-slate-400 hover:text-white transition">
+          <i data-lucide="arrow-left" class="w-5 h-5"></i>
+          <span class="text-xs sm:text-sm font-medium">Dashboard</span>
+        </a>
+        <span class="text-slate-700">|</span>
+        <div class="flex items-center space-x-2">
+          <div class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping shrink-0"></div>
+          <span class="font-bold tracking-tight text-white text-xs sm:text-base flex items-center flex-wrap gap-1.5 sm:gap-2">
+            AGENT 4 : ALPACA LIVE
+            <span class="text-[10px] sm:text-xs px-2 py-0.5 rounded-full font-semibold uppercase tracking-wider badge-live">
+              ARGENT RÉEL
+            </span>
+          </span>
+        </div>
+      </div>
+
+      <!-- CONTROLS & ACTIONS -->
+      <div class="flex items-center flex-wrap gap-2">
+        <!-- Live Clock Indicator -->
+        <div id="marketClockBadge" class="hidden sm:flex items-center space-x-2 text-xs px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-900/60 font-mono text-slate-300">
+          <i data-lucide="clock" class="w-3.5 h-3.5 text-amber-400"></i>
+          <span id="clockStatusText">Marché US : Chargement...</span>
+        </div>
+
+        <!-- Audit Button -->
+        <button onclick="triggerDailyAudit()" class="flex items-center space-x-1.5 text-xs px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 transition">
+          <i data-lucide="file-check-2" class="w-3.5 h-3.5 text-indigo-400"></i>
+          <span>Lancer Audit</span>
+        </button>
+
+        <!-- Defensive Shield Mode Button -->
+        <button id="btnDefensiveShield" onclick="toggleDefensiveShield()" class="flex items-center space-x-1.5 text-xs px-3.5 py-1.5 rounded-lg font-semibold border transition shadow-sm" title="Bloque les nouveaux T1 et les Stop-Loss sans TP tout en gardant actifs les TP1/TP2/TP3 et les renforts T2/T3">
+          <i data-lucide="shield" class="w-3.5 h-3.5"></i>
+          <span id="defensiveShieldLabel">Bouclier...</span>
+        </button>
+
+        <!-- Kill Switch Button -->
+        <button id="btnKillSwitch" onclick="toggleKillSwitch()" class="flex items-center space-x-1.5 text-xs px-3.5 py-1.5 rounded-lg font-semibold border transition shadow-sm">
+          <i data-lucide="power" class="w-3.5 h-3.5"></i>
+          <span id="killSwitchLabel">Chargement...</span>
+        </button>
+
+        <!-- Lock / Unlock Settings Button -->
+        <button onclick="openSettingsModal()" class="flex items-center space-x-1.5 text-xs px-3.5 py-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 font-semibold transition">
+          <i data-lucide="lock" class="w-3.5 h-3.5 text-amber-400"></i>
+          <span id="settingsBtnLabel">Paramètres Sécurisés</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- MAIN CONTAINER -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+    <!-- REAL MONEY SECURITY BANNER -->
+    <div class="bg-gradient-to-r from-emerald-950/40 via-slate-900/60 to-slate-900/40 border border-emerald-500/30 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg">
+      <div class="flex items-start sm:items-center space-x-3">
+        <div class="p-2 rounded-lg bg-emerald-500/20 text-emerald-400 shrink-0">
+          <i data-lucide="shield-check" class="w-6 h-6"></i>
+        </div>
+        <div>
+          <h2 class="text-sm font-bold text-white flex items-center gap-2">
+            Compte de Courtage Réel Connecté (Alpaca Markets US)
+            <span class="text-xs font-mono text-emerald-400 bg-emerald-950/80 px-2 py-0.5 rounded border border-emerald-800/60">
+              Compte #<span id="accountNumber">...</span>
+            </span>
+          </h2>
+          <p class="text-xs text-slate-400 mt-0.5">
+            Zéro interférence avec le Paper Trading. Exécutions en USD sur les actions US Sharia. Protection anti-virements activée.
+          </p>
+        </div>
+      </div>
+      <div class="flex items-center space-x-2 shrink-0">
+        <span class="text-xs text-slate-400">Canal Telegram dédié :</span>
+        <span class="text-xs font-mono text-indigo-400 bg-indigo-950/50 px-2.5 py-1 rounded border border-indigo-800/50 flex items-center gap-1.5">
+          <i data-lucide="send" class="w-3 h-3"></i>
+          Alpaca Live Alerts
+        </span>
+      </div>
+    </div>
+
+    <!-- DEFENSIVE SHIELD ACTIVE BANNER (Shown when manual or macro defensive mode is active) -->
+    <div id="defensiveShieldBanner" class="hidden bg-gradient-to-r from-indigo-950/80 via-amber-950/50 to-slate-900 border border-amber-500/60 rounded-xl p-4 shadow-xl">
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div class="flex items-start space-x-3">
+          <div class="p-2.5 rounded-lg bg-amber-500/20 text-amber-300 shrink-0">
+            <i data-lucide="shield-alert" class="w-6 h-6"></i>
+          </div>
+          <div>
+            <h3 class="text-sm font-bold text-amber-200 uppercase tracking-wider flex items-center flex-wrap gap-2">
+              <span>🛡️ Mode Bouclier Défensif Actif</span>
+              <span id="shieldReasonBadge" class="text-[11px] font-mono px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40">--</span>
+            </h3>
+            <p class="text-xs text-slate-200 mt-1">
+              <span class="text-emerald-400 font-semibold">✅ Ventes TP1/TP2/TP3 & Stops après TP actifs</span> •
+              <span class="text-cyan-300 font-semibold">🔔 Renforts T2/T3 soumis à validation Telegram</span> •
+              <span class="text-amber-300 font-semibold">🚫 Nouveaux trades T1 bloqués</span> •
+              <span class="text-rose-300 font-semibold">🛡️ Ventes Stop-Loss sans TP bloquées</span>
+            </p>
+          </div>
+        </div>
+        <div class="text-xs font-mono text-slate-300 shrink-0" id="shieldMacroSummary">
+          Macro : --
+        </div>
+      </div>
+    </div>
+
+    <!-- PENDING TRANCHE REINFORCEMENT BANNER (Shown when T2/T3 needs approval under Defensive Shield) -->
+    <div id="pendingTrancheAlert" class="hidden bg-gradient-to-r from-cyan-950/70 via-indigo-950/50 to-slate-900 border-2 border-cyan-500 rounded-xl p-4 shadow-xl">
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div class="flex items-start space-x-3">
+          <div class="p-2.5 rounded-lg bg-cyan-500/20 text-cyan-300 animate-pulse">
+            <i data-lucide="layers" class="w-6 h-6"></i>
+          </div>
+          <div>
+            <h3 class="text-sm font-bold text-cyan-200 uppercase tracking-wider flex items-center gap-2">
+              Validation Requise (Mode Bouclier) : Palier de Renfort T2 / T3 Atteint
+            </h3>
+            <p id="pendingTrancheDesc" class="text-xs text-slate-200 mt-1 font-mono">
+              Renfort en attente de validation...
+            </p>
+          </div>
+        </div>
+        <div id="pendingTrancheActions" class="flex items-center space-x-3 shrink-0">
+        </div>
+      </div>
+    </div>
+
+    <!-- PENDING HUMAN VALIDATION BANNER (Conditionally shown if a stop needs approval) -->
+    <div id="pendingStopAlert" class="hidden bg-gradient-to-r from-amber-950/70 via-rose-950/50 to-slate-900 border-2 border-amber-500 rounded-xl p-4 shadow-xl">
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div class="flex items-start space-x-3">
+          <div class="p-2.5 rounded-lg bg-amber-500/20 text-amber-400 animate-bounce">
+            <i data-lucide="alert-triangle" class="w-6 h-6"></i>
+          </div>
+          <div>
+            <h3 class="text-sm font-bold text-amber-200 uppercase tracking-wider flex items-center gap-2">
+              Validation Humaine Requise : Sortie Stop-Loss / Time-Stop Déclenchée
+            </h3>
+            <p id="pendingStopDesc" class="text-xs text-slate-300 mt-1 font-mono">
+              Position en attente de décision de sortie...
+            </p>
+          </div>
+        </div>
+        <div id="pendingStopActions" class="flex items-center space-x-3 shrink-0">
+          <!-- Filled dynamically -->
+        </div>
+      </div>
+    </div>
+
+    <!-- KPI METRICS GRID -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      
+      <!-- Portfolio Value -->
+      <div class="glass-card rounded-xl p-4 border border-slate-800">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-medium text-slate-400 uppercase tracking-wider">Valeur Portefeuille</span>
+          <i data-lucide="wallet" class="w-4 h-4 text-emerald-400"></i>
+        </div>
+        <div class="mt-2 flex items-baseline justify-between">
+          <div class="text-2xl font-bold font-mono text-white" id="valPortfolio">-- $</div>
+          <span id="badgeStatus" class="text-xs px-2 py-0.5 rounded font-mono font-medium">--</span>
+        </div>
+        <div class="mt-1 text-xs text-slate-400 flex items-center justify-between">
+          <span>Enveloppe autorisée :</span>
+          <span class="font-mono text-slate-300 font-semibold" id="valEnvelope">-- $</span>
+        </div>
+      </div>
+
+      <!-- Cash Disponible -->
+      <div class="glass-card rounded-xl p-4 border border-slate-800">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-medium text-slate-400 uppercase tracking-wider">Liquidités (Cash Réel)</span>
+          <i data-lucide="dollar-sign" class="w-4 h-4 text-cyan-400"></i>
+        </div>
+        <div class="mt-2">
+          <div class="text-2xl font-bold font-mono text-white" id="valCash">-- $</div>
+        </div>
+        <div class="mt-1 text-xs text-slate-400 flex items-center justify-between">
+          <span>Pouvoir d'Achat :</span>
+          <span class="font-mono text-slate-300 font-semibold" id="valBuyingPower">-- $</span>
+        </div>
+      </div>
+
+      <!-- Investi en Positions -->
+      <div class="glass-card rounded-xl p-4 border border-slate-800">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-medium text-slate-400 uppercase tracking-wider">Positions Actives</span>
+          <i data-lucide="layers" class="w-4 h-4 text-indigo-400"></i>
+        </div>
+        <div class="mt-2 flex items-baseline justify-between">
+          <div class="text-2xl font-bold font-mono text-white" id="valPositionsCount">0</div>
+          <span class="text-xs text-slate-400 font-mono" id="valTotalInvested">0.00 $ engagés</span>
+        </div>
+        <div class="mt-1 text-xs text-slate-400 flex items-center justify-between">
+          <span>Limite par ligne :</span>
+          <span class="font-mono text-slate-300 font-semibold" id="valMaxAllocPct">20%</span>
+        </div>
+      </div>
+
+      <!-- PnL Latent Global -->
+      <div class="glass-card rounded-xl p-4 border border-slate-800">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-medium text-slate-400 uppercase tracking-wider">PnL Flottant & Réalisé</span>
+          <i data-lucide="trending-up" class="w-4 h-4 text-amber-400"></i>
+        </div>
+        <div class="mt-2 flex items-baseline justify-between">
+          <div class="text-2xl font-bold font-mono" id="valTotalPnL">-- $</div>
+          <span class="text-xs font-mono font-semibold text-emerald-400" id="valRealizedQuick" title="Gains déjà encaissés (Clôturés + TP1/TP2)">Réalisé: -- $</span>
+        </div>
+        <div class="mt-1 text-xs text-slate-400 flex items-center justify-between">
+          <span>Circuit-Breaker :</span>
+          <span class="font-mono text-rose-400 font-semibold" id="valCircuitBreaker">-3.0%</span>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- QUICK PERFORMANCE SUMMARY BAR (WIN RATE, AVG GAIN, AVG LOSS, PROFIT FACTOR) -->
+    <div class="glass-panel rounded-xl p-4 border border-slate-800/90 shadow-lg">
+      <div class="flex items-center justify-between flex-wrap gap-2 mb-3 pb-2 border-b border-slate-800/80">
+        <div class="flex items-center space-x-2">
+          <i data-lucide="award" class="w-4 h-4 text-emerald-400"></i>
+          <h3 class="text-xs font-bold uppercase tracking-wider text-white">Bilan de Performance & Statistiques Clés — Agent 4 Alpaca Live</h3>
+        </div>
+        <span class="text-[11px] font-mono text-slate-400" id="perfSummarySubtitle">Calcul en temps réel sur les trades clôturés et les TP1/TP2 déjà encaissés</span>
+      </div>
+
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        <!-- Win Rate & Trades Gagnants -->
+        <div class="bg-slate-900/70 border border-slate-800 rounded-lg p-3">
+          <div class="text-[10px] uppercase text-slate-400 font-semibold">Taux de Réussite</div>
+          <div class="mt-1 flex items-baseline gap-2">
+            <span class="text-xl font-bold font-mono text-emerald-400" id="statWinRateGlobal">--%</span>
+            <span class="text-[11px] font-mono text-slate-400" id="statWinLossRatio">0G / 0P</span>
+          </div>
+          <div class="text-[10px] text-slate-400 mt-1 font-mono" id="statWinClosedSub">Clôturés: --%</div>
+        </div>
+
+        <!-- Trades Gagnants Détail -->
+        <div class="bg-slate-900/70 border border-slate-800 rounded-lg p-3">
+          <div class="text-[10px] uppercase text-slate-400 font-semibold">Opérations Gagnantes</div>
+          <div class="mt-1 flex items-baseline gap-1.5">
+            <span class="text-xl font-bold font-mono text-white" id="statWinningCount">0</span>
+            <span class="text-xs text-emerald-400 font-mono" id="statActiveTpCount">(dont 0 TP actifs)</span>
+          </div>
+          <div class="text-[10px] text-slate-400 mt-1 font-mono" id="statLosingCountSub">Perdants: 0 | BE: 0</div>
+        </div>
+
+        <!-- Moyenne des Gains -->
+        <div class="bg-slate-900/70 border border-slate-800 rounded-lg p-3">
+          <div class="text-[10px] uppercase text-slate-400 font-semibold">Moyenne des Gains</div>
+          <div class="mt-1 flex items-baseline gap-1.5">
+            <span class="text-xl font-bold font-mono text-emerald-400" id="statAvgGainUsd">+0.00 $</span>
+            <span class="text-xs font-mono text-emerald-300" id="statAvgGainPct">(+0.0%)</span>
+          </div>
+          <div class="text-[10px] text-slate-400 mt-1 font-mono" id="statBestTradeSub">Max: --</div>
+        </div>
+
+        <!-- Moyenne des Pertes -->
+        <div class="bg-slate-900/70 border border-slate-800 rounded-lg p-3">
+          <div class="text-[10px] uppercase text-slate-400 font-semibold">Moyenne des Pertes</div>
+          <div class="mt-1 flex items-baseline gap-1.5">
+            <span class="text-xl font-bold font-mono text-rose-400" id="statAvgLossUsd">-0.00 $</span>
+            <span class="text-xs font-mono text-rose-300" id="statAvgLossPct">(-0.0%)</span>
+          </div>
+          <div class="text-[10px] text-slate-400 mt-1 font-mono" id="statWorstTradeSub">Pire: --</div>
+        </div>
+
+        <!-- Profit Factor & Payoff -->
+        <div class="bg-slate-900/70 border border-slate-800 rounded-lg p-3">
+          <div class="text-[10px] uppercase text-slate-400 font-semibold">Profit Factor</div>
+          <div class="mt-1 flex items-baseline gap-2">
+            <span class="text-xl font-bold font-mono text-indigo-400" id="statProfitFactor">--</span>
+            <span class="text-[11px] font-mono text-slate-400" id="statPayoffRatio">Ratio G/P: --</span>
+          </div>
+          <div class="text-[10px] text-slate-400 mt-1 font-mono" id="statGrossWinLossSub">+0.00$ / -0.00$</div>
+        </div>
+
+        <!-- PnL Réalisé Total & Espérance -->
+        <div class="bg-slate-900/70 border border-slate-800 rounded-lg p-3">
+          <div class="text-[10px] uppercase text-slate-400 font-semibold">PnL Réalisé Encaissé</div>
+          <div class="mt-1 flex items-baseline gap-1.5">
+            <span class="text-xl font-bold font-mono text-emerald-400" id="statTotalRealizedUsd">+0.00 $</span>
+          </div>
+          <div class="text-[10px] text-slate-400 mt-1 font-mono" id="statExpectancySub">Espérance: +0.00 $ / trade</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- DEDICATED SUB-TABS NAVIGATION (PORTFOLIO / DIVERSIFICATION / JOURNAL / AUDIT) -->
+    <div class="flex items-center justify-between flex-wrap gap-2 border-b border-slate-800 pb-3">
+      <div class="flex items-center flex-wrap gap-2" role="tablist">
+        <button id="tabBtn-portfolio" onclick="switchAlpacaTab('portfolio')" class="px-4 py-2 rounded-lg text-xs font-bold transition flex items-center gap-2 bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm">
+          <i data-lucide="briefcase" class="w-4 h-4"></i>
+          <span>Portefeuille & Positions</span>
+        </button>
+        <button id="tabBtn-diversification" onclick="switchAlpacaTab('diversification')" class="px-4 py-2 rounded-lg text-xs font-semibold transition flex items-center gap-2 bg-slate-900/80 text-slate-400 hover:text-white border border-slate-800">
+          <i data-lucide="pie-chart" class="w-4 h-4"></i>
+          <span>Diversification & Trésorerie</span>
+        </button>
+        <button id="tabBtn-journal" onclick="switchAlpacaTab('journal')" class="px-4 py-2 rounded-lg text-xs font-semibold transition flex items-center gap-2 bg-slate-900/80 text-slate-400 hover:text-white border border-slate-800">
+          <i data-lucide="book-open" class="w-4 h-4"></i>
+          <span>Journal & Statistiques</span>
+        </button>
+        <button id="tabBtn-audit" onclick="switchAlpacaTab('audit')" class="px-4 py-2 rounded-lg text-xs font-semibold transition flex items-center gap-2 bg-slate-900/80 text-slate-400 hover:text-white border border-slate-800">
+          <i data-lucide="shield-check" class="w-4 h-4"></i>
+          <span>Ordres & Audit (22h15)</span>
+        </button>
+      </div>
+
+      <button id="tabBtn-all" onclick="switchAlpacaTab('all')" class="px-3 py-1.5 rounded-lg text-[11px] font-mono transition flex items-center gap-1.5 bg-slate-900/60 text-slate-400 hover:text-slate-200 border border-slate-800">
+        <i data-lucide="layout-grid" class="w-3.5 h-3.5"></i>
+        <span>Vue Complète</span>
+      </button>
+    </div>
+
+    <!-- ======================================================================= -->
+    <!-- SECTION 1 : PORTEFEUILLE & POSITIONS EN COURS                           -->
+    <!-- ======================================================================= -->
+    <div id="section-portfolio" class="space-y-6">
+      <!-- ACTIVE POSITIONS & TRANCHES TABLE -->
+      <div class="glass-panel rounded-xl overflow-hidden shadow-xl">
+        <div class="px-5 py-4 border-b border-slate-800/80 flex items-center justify-between flex-wrap gap-2">
+          <div class="flex items-center space-x-2">
+            <i data-lucide="activity" class="w-4 h-4 text-emerald-400"></i>
+            <h3 class="font-bold text-white text-sm tracking-wide">POSITIONS RÉELLES EN COURS & SUIVI DES TRANCHES (TP1 / TP2 / TP3)</h3>
+          </div>
+          <div class="text-xs text-slate-400 font-mono">
+            Tranches : AAA (35/35/30%) • BBB (40/35/25%) | TP1 +1.5% (50%) • TP2 +3% (25%) • TP3 MM20 (25%)
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-slate-900/80 text-slate-400 font-mono uppercase text-[11px] border-b border-slate-800">
+              <tr>
+                <th class="py-3 px-4">Symbole</th>
+                <th class="py-3 px-3">Statut & Tranche</th>
+                <th class="py-3 px-3">PRU Recalculé</th>
+                <th class="py-3 px-3">Cours Actuel</th>
+                <th class="py-3 px-3">Titres & Restant</th>
+                <th class="py-3 px-3">PnL Latent ($ / %)</th>
+                <th class="py-3 px-3">Déjà Encaissé</th>
+                <th class="py-3 px-3">Objectifs (TP1 / TP2 / TP3)</th>
+                <th class="py-3 px-3">Stop-Loss (BE)</th>
+                <th class="py-3 px-4 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="positionsTableBody" class="divide-y divide-slate-800/60 font-mono text-slate-300">
+              <tr>
+                <td colspan="10" class="py-8 text-center text-slate-500 font-sans">
+                  Chargement des positions réelles Alpaca...
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- ======================================================================= -->
+    <!-- SECTION 2 : DIVERSIFICATION & TRÉSORERIE ALPACA LIVE                    -->
+    <!-- ======================================================================= -->
+    <div id="section-diversification" class="hidden space-y-6">
+      <!-- TREASURY & ALLOCATION OVERVIEW -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <!-- Trésorerie & Réserves Tranches -->
+        <div class="glass-panel rounded-xl p-5 space-y-4">
+          <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+            <div class="flex items-center space-x-2">
+              <i data-lucide="landmark" class="w-4 h-4 text-cyan-400"></i>
+              <h3 class="font-bold text-white text-sm">ALLOCATION TRÉSORERIE & RÉSERVES</h3>
+            </div>
+            <span class="text-xs font-mono text-cyan-400" id="divCashPctBadge">Cash: --%</span>
+          </div>
+
+          <!-- Stacked Bar Cash vs Invested -->
+          <div class="space-y-1.5">
+            <div class="flex justify-between text-xs font-mono">
+              <span class="text-emerald-400" id="divInvestedLabel">Investi: -- $ (--%)</span>
+              <span class="text-cyan-400" id="divCashLabel">Liquidités: -- $ (--%)</span>
+            </div>
+            <div class="w-full h-3 bg-slate-900 rounded-full overflow-hidden flex border border-slate-800">
+              <div id="divBarInvested" class="bg-emerald-500 h-full transition-all duration-500" style="width: 50%"></div>
+              <div id="divBarCash" class="bg-cyan-500/80 h-full transition-all duration-500" style="width: 50%"></div>
+            </div>
+          </div>
+
+          <div class="space-y-2 pt-2 text-xs font-mono">
+            <div class="flex justify-between py-1.5 border-b border-slate-800/60">
+              <span class="text-slate-400">Valeur Marché Positions :</span>
+              <span class="text-white font-bold" id="divMarketValue">-- $</span>
+            </div>
+            <div class="flex justify-between py-1.5 border-b border-slate-800/60">
+              <span class="text-slate-400">Coût Nominal Engagé :</span>
+              <span class="text-slate-300" id="divNominalCost">-- $</span>
+            </div>
+            <div class="flex justify-between py-1.5 border-b border-slate-800/60">
+              <span class="text-slate-400">Réserve estimée (Tranches T2/T3) :</span>
+              <span class="text-amber-400 font-semibold" id="divReservedTranches">-- $</span>
+            </div>
+            <div class="flex justify-between py-1.5 border-b border-slate-800/60">
+              <span class="text-slate-400">Trésorerie Libre (hors réserves T2/T3) :</span>
+              <span class="text-emerald-400 font-bold" id="divFreeCash">-- $</span>
+            </div>
+            <div class="flex justify-between py-1.5">
+              <span class="text-slate-400">Plafond Max / Ligne (20%) :</span>
+              <span class="text-indigo-300 font-semibold" id="divMaxLineUsd">-- $</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Répartition Sectorielle -->
+        <div class="glass-panel rounded-xl p-5 space-y-4">
+          <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+            <div class="flex items-center space-x-2">
+              <i data-lucide="pie-chart" class="w-4 h-4 text-indigo-400"></i>
+              <h3 class="font-bold text-white text-sm">EXPOSITION SECTORIELLE (SHARIA US)</h3>
+            </div>
+            <span class="text-xs font-mono text-slate-400">Poids Portefeuille</span>
+          </div>
+          <div id="sectorBreakdownList" class="space-y-3 max-h-72 overflow-y-auto pr-1">
+            <div class="text-xs text-slate-500 text-center py-6">Chargement de la répartition sectorielle...</div>
+          </div>
+        </div>
+
+        <!-- Répartition par Cycle de Tranches -->
+        <div class="glass-panel rounded-xl p-5 space-y-4">
+          <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+            <div class="flex items-center space-x-2">
+              <i data-lucide="layers" class="w-4 h-4 text-emerald-400"></i>
+              <h3 class="font-bold text-white text-sm">CYCLE DES TRANCHES & RUNNERS</h3>
+            </div>
+            <span class="text-xs font-mono text-slate-400">Statut Actif</span>
+          </div>
+          <div id="tranchesBreakdownList" class="space-y-2.5 max-h-72 overflow-y-auto pr-1">
+            <div class="text-xs text-slate-500 text-center py-6">Chargement des tranches...</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- CONCENTRATION PAR LIGNE TABLE -->
+      <div class="glass-panel rounded-xl overflow-hidden shadow-lg">
+        <div class="px-5 py-4 border-b border-slate-800/80 flex items-center justify-between flex-wrap gap-2">
+          <div class="flex items-center space-x-2">
+            <i data-lucide="bar-chart-3" class="w-4 h-4 text-cyan-400"></i>
+            <h3 class="font-bold text-white text-sm">CONCENTRATION PAR LIGNE & RESPECT DU PLAFOND D'ALLOCATION</h3>
+          </div>
+          <span class="text-xs font-mono text-slate-400">Trié par valeur de marché décroissante</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs font-mono">
+            <thead class="bg-slate-900/80 text-slate-400 uppercase text-[11px] border-b border-slate-800">
+              <tr>
+                <th class="py-3 px-4">Symbole</th>
+                <th class="py-3 px-3">Secteur</th>
+                <th class="py-3 px-3">Statut Tranche</th>
+                <th class="py-3 px-3">Capital Engagé</th>
+                <th class="py-3 px-3">Valeur Marché</th>
+                <th class="py-3 px-3">Poids Portefeuille</th>
+                <th class="py-3 px-3">Utilisation Plafond Ligne (20%)</th>
+                <th class="py-3 px-4 text-right">PnL Latent + Encaissé</th>
+              </tr>
+            </thead>
+            <tbody id="diversificationTableBody" class="divide-y divide-slate-800/60 text-slate-300">
+              <tr>
+                <td colspan="8" class="py-6 text-center text-slate-500 font-sans">Chargement des allocations...</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- ======================================================================= -->
+    <!-- SECTION 3 : JOURNAL DE TRADING & STATISTIQUES DÉTAILLÉES                -->
+    <!-- ======================================================================= -->
+    <div id="section-journal" class="hidden space-y-6">
+      <!-- DETAILED ANALYTICS CARDS -->
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <!-- Card 1 : Détail Gagnants vs Perdants -->
+        <div class="glass-panel rounded-xl p-5 space-y-3">
+          <div class="flex items-center justify-between border-b border-slate-800 pb-2.5">
+            <span class="text-xs font-bold uppercase text-white flex items-center gap-1.5">
+              <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400"></i>
+              Distribution Gagnants / Perdants
+            </span>
+            <span class="text-xs font-mono text-emerald-400 font-bold" id="jCardWinRate">--%</span>
+          </div>
+          <div class="grid grid-cols-2 gap-2 text-xs font-mono">
+            <div class="bg-slate-900/70 p-2.5 rounded border border-slate-800">
+              <div class="text-[10px] text-slate-400">Trades Clôturés Gagnants</div>
+              <div class="text-base font-bold text-emerald-400 mt-0.5" id="jWinClosedCount">0</div>
+            </div>
+            <div class="bg-slate-900/70 p-2.5 rounded border border-slate-800">
+              <div class="text-[10px] text-slate-400">TP1/TP2 Actifs Encaissés</div>
+              <div class="text-base font-bold text-cyan-400 mt-0.5" id="jWinActiveTpCount">0</div>
+            </div>
+            <div class="bg-slate-900/70 p-2.5 rounded border border-slate-800">
+              <div class="text-[10px] text-slate-400">Trades Clôturés Perdants</div>
+              <div class="text-base font-bold text-rose-400 mt-0.5" id="jLossClosedCount">0</div>
+            </div>
+            <div class="bg-slate-900/70 p-2.5 rounded border border-slate-800">
+              <div class="text-[10px] text-slate-400">Total Opérations Évaluées</div>
+              <div class="text-base font-bold text-white mt-0.5" id="jTotalEvaluatedCount">0</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Card 2 : Moyenne des Gains vs Pertes & Extrêmes -->
+        <div class="glass-panel rounded-xl p-5 space-y-3">
+          <div class="flex items-center justify-between border-b border-slate-800 pb-2.5">
+            <span class="text-xs font-bold uppercase text-white flex items-center gap-1.5">
+              <i data-lucide="scale" class="w-4 h-4 text-amber-400"></i>
+              Asymétrie Gains / Pertes
+            </span>
+            <span class="text-xs font-mono text-amber-300" id="jCardPayoff">Payoff: --</span>
+          </div>
+          <div class="grid grid-cols-2 gap-2 text-xs font-mono">
+            <div class="bg-slate-900/70 p-2.5 rounded border border-slate-800">
+              <div class="text-[10px] text-slate-400">Gain Moyen ($ / %)</div>
+              <div class="text-sm font-bold text-emerald-400 mt-0.5" id="jAvgGainDetail">+0.00 $ (+0.0%)</div>
+            </div>
+            <div class="bg-slate-900/70 p-2.5 rounded border border-slate-800">
+              <div class="text-[10px] text-slate-400">Perte Moyenne ($ / %)</div>
+              <div class="text-sm font-bold text-rose-400 mt-0.5" id="jAvgLossDetail">-0.00 $ (-0.0%)</div>
+            </div>
+            <div class="bg-slate-900/70 p-2.5 rounded border border-slate-800">
+              <div class="text-[10px] text-slate-400">Meilleur Trade Réalisé</div>
+              <div class="text-sm font-bold text-emerald-300 mt-0.5" id="jBestTradeDetail">--</div>
+            </div>
+            <div class="bg-slate-900/70 p-2.5 rounded border border-slate-800">
+              <div class="text-[10px] text-slate-400">Pire Trade Réalisé</div>
+              <div class="text-sm font-bold text-rose-300 mt-0.5" id="jWorstTradeDetail">--</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Card 3 : Rentabilité & Profit Factor -->
+        <div class="glass-panel rounded-xl p-5 space-y-3">
+          <div class="flex items-center justify-between border-b border-slate-800 pb-2.5">
+            <span class="text-xs font-bold uppercase text-white flex items-center gap-1.5">
+              <i data-lucide="calculator" class="w-4 h-4 text-indigo-400"></i>
+              Rentabilité Nette & Espérance
+            </span>
+            <span class="text-xs font-mono text-indigo-300" id="jCardProfitFactor">PF: --</span>
+          </div>
+          <div class="grid grid-cols-2 gap-2 text-xs font-mono">
+            <div class="bg-slate-900/70 p-2.5 rounded border border-slate-800">
+              <div class="text-[10px] text-slate-400">PnL Net Clôturés</div>
+              <div class="text-sm font-bold text-emerald-400 mt-0.5" id="jNetClosedPnl">+0.00 $</div>
+            </div>
+            <div class="bg-slate-900/70 p-2.5 rounded border border-slate-800">
+              <div class="text-[10px] text-slate-400">TP1/TP2 Encaissés (Actifs)</div>
+              <div class="text-sm font-bold text-cyan-400 mt-0.5" id="jBankedActivePnl">+0.00 $</div>
+            </div>
+            <div class="bg-slate-900/70 p-2.5 rounded border border-slate-800">
+              <div class="text-[10px] text-slate-400">Total Réalisé Cumulé</div>
+              <div class="text-sm font-bold text-white mt-0.5" id="jTotalRealizedPnl">+0.00 $</div>
+            </div>
+            <div class="bg-slate-900/70 p-2.5 rounded border border-slate-800">
+              <div class="text-[10px] text-slate-400">Bilan Global (Réalisé+Latent)</div>
+              <div class="text-sm font-bold text-amber-300 mt-0.5" id="jTotalCombinedPnl">+0.00 $</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- UNIFIED TRADING JOURNAL TABLE (CLOSED TRADES + PARTIAL TP FILLS) -->
+      <div class="glass-panel rounded-xl overflow-hidden shadow-lg">
+        <div class="px-5 py-4 border-b border-slate-800/80 flex items-center justify-between flex-wrap gap-3">
+          <div class="flex items-center space-x-2">
+            <i data-lucide="history" class="w-4 h-4 text-amber-400"></i>
+            <h3 class="font-bold text-white text-sm">JOURNAL DE TRADING COMPLET (TRADES CLÔTURÉS & PRISES DE PROFITS TP1/TP2)</h3>
+          </div>
+          <div class="flex items-center flex-wrap gap-1.5">
+            <button onclick="filterJournal('ALL')" id="jFilter-ALL" class="px-2.5 py-1 rounded text-[11px] font-mono bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">Tous</button>
+            <button onclick="filterJournal('WIN')" id="jFilter-WIN" class="px-2.5 py-1 rounded text-[11px] font-mono bg-slate-900 text-slate-400 hover:text-white border border-slate-800">Gagnants</button>
+            <button onclick="filterJournal('ACTIVE_TP')" id="jFilter-ACTIVE_TP" class="px-2.5 py-1 rounded text-[11px] font-mono bg-slate-900 text-slate-400 hover:text-white border border-slate-800">Runners TP1/TP2 Actifs</button>
+            <button onclick="filterJournal('CLOSED_ONLY')" id="jFilter-CLOSED_ONLY" class="px-2.5 py-1 rounded text-[11px] font-mono bg-slate-900 text-slate-400 hover:text-white border border-slate-800">100% Clôturés</button>
+            <button onclick="filterJournal('LOSS')" id="jFilter-LOSS" class="px-2.5 py-1 rounded text-[11px] font-mono bg-slate-900 text-slate-400 hover:text-white border border-slate-800">Perdants</button>
+          </div>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs font-mono">
+            <thead class="bg-slate-900/60 text-slate-400 text-[11px] uppercase border-b border-slate-800">
+              <tr>
+                <th class="py-2.5 px-4">Symbole & Secteur</th>
+                <th class="py-2.5 px-3">Date Entrée</th>
+                <th class="py-2.5 px-3">Date Sortie / État</th>
+                <th class="py-2.5 px-3">Motif & Exécution</th>
+                <th class="py-2.5 px-3">PRU / Cours</th>
+                <th class="py-2.5 px-3">Engagé Init.</th>
+                <th class="py-2.5 px-3 text-right">PnL Réalisé ($ / %)</th>
+                <th class="py-2.5 px-4 text-right">Latent Runner</th>
+              </tr>
+            </thead>
+            <tbody id="closedTableBody" class="divide-y divide-slate-800/60 text-slate-300">
+              <tr>
+                <td colspan="8" class="py-6 text-center text-slate-500 font-sans">
+                  Chargement du journal de trading...
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- ======================================================================= -->
+    <!-- SECTION 4 : AUDIT QUOTIDIEN & HISTORIQUE DES ORDRES                     -->
+    <!-- ======================================================================= -->
+    <div id="section-audit" class="hidden space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+
+        <!-- DAILY RECONCILIATION AUDITS -->
+        <div class="glass-panel rounded-xl overflow-hidden shadow-lg flex flex-col">
+          <div class="px-5 py-4 border-b border-slate-800/80 flex items-center justify-between">
+            <div class="flex items-center space-x-2">
+              <i data-lucide="clipboard-check" class="w-4 h-4 text-indigo-400"></i>
+              <h3 class="font-bold text-white text-sm">AUDIT QUOTIDIEN DE RÉCONCILIATION</h3>
+            </div>
+            <span class="text-xs font-mono text-slate-400">Post-Clôture 22h15</span>
+          </div>
+          <div class="p-4 flex-1 space-y-3 overflow-y-auto max-h-[28rem]" id="auditsList">
+            <div class="text-xs text-slate-500 text-center py-6">Chargement des rapports d'audit...</div>
+          </div>
+        </div>
+
+        <!-- RECENT ALPACA LIVE ORDERS -->
+        <div class="glass-panel rounded-xl overflow-hidden shadow-lg flex flex-col">
+          <div class="px-5 py-4 border-b border-slate-800/80 flex items-center justify-between">
+            <div class="flex items-center space-x-2">
+              <i data-lucide="receipt" class="w-4 h-4 text-cyan-400"></i>
+              <h3 class="font-bold text-white text-sm">HISTORIQUE DES ORDRES RÉELS (ALPACA)</h3>
+            </div>
+            <span class="text-xs font-mono text-slate-400">50 derniers ordres</span>
+          </div>
+          <div class="overflow-x-auto flex-1 max-h-[28rem]">
+            <table class="w-full text-left text-xs font-mono">
+              <thead class="bg-slate-900/60 text-slate-400 text-[10px] uppercase border-b border-slate-800 sticky top-0">
+                <tr>
+                  <th class="py-2.5 px-3">Date & Heure</th>
+                  <th class="py-2.5 px-3">Symbole</th>
+                  <th class="py-2.5 px-3">Sens</th>
+                  <th class="py-2.5 px-3">Quantité</th>
+                  <th class="py-2.5 px-3">Prix Exécuté</th>
+                  <th class="py-2.5 px-3">Statut</th>
+                </tr>
+              </thead>
+              <tbody id="ordersTableBody" class="divide-y divide-slate-800/60 text-slate-300 text-[11px]">
+                <tr>
+                  <td colspan="6" class="py-6 text-center text-slate-500 font-sans">
+                    Chargement des ordres réels...
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+  </main>
+
+  <!-- MODAL : SETTINGS & PIN CODE UNLOCK -->
+  <div id="settingsModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
+    <div class="glass-panel bg-slate-900 border border-slate-700 max-w-lg w-full rounded-2xl p-6 shadow-2xl space-y-5">
+      
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <div class="flex items-center space-x-2.5">
+          <div class="p-2 bg-amber-500/10 text-amber-400 rounded-lg">
+            <i data-lucide="shield-alert" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h3 class="text-base font-bold text-white">Paramétrage Sécurisé (Agent 4 Live)</h3>
+            <p class="text-xs text-slate-400">Accès protégé par Code PIN Administrateur</p>
+          </div>
+        </div>
+        <button onclick="closeSettingsModal()" class="text-slate-400 hover:text-white transition">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <!-- STEP 1 : PIN AUTHENTICATION FORM (Shown if locked) -->
+      <div id="pinAuthSection" class="space-y-4">
+        <p class="text-xs text-slate-300">
+          Ce paramétrage contrôle les enveloppes de capital réel et les règles de risque. Saisissez votre code PIN pour déverrouiller l'édition.
+        </p>
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1">Code PIN Administrateur</label>
+          <input type="password" id="inputPinAuth" placeholder="••••" maxlength="8" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-4 py-2.5 text-center text-xl tracking-widest text-white font-mono focus:border-amber-500 focus:outline-none">
+        </div>
+        <div id="pinAuthError" class="hidden text-xs text-rose-400 bg-rose-950/50 p-2.5 rounded border border-rose-800"></div>
+        <button onclick="submitPinAuth()" class="w-full bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold py-2.5 rounded-lg text-sm transition">
+          Déverrouiller l'Accès
+        </button>
+      </div>
+
+      <!-- STEP 2 : SETTINGS EDIT FORM (Shown once unlocked) -->
+      <div id="settingsEditSection" class="hidden space-y-4">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-[11px] font-medium text-slate-400 mb-1">Enveloppe Capital ($)</label>
+            <input type="number" id="cfgEnvelope" step="100" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white font-mono">
+          </div>
+          <div>
+            <label class="block text-[11px] font-medium text-slate-400 mb-1">Max Alloc / Ligne (%)</label>
+            <input type="number" id="cfgMaxAlloc" step="1" max="50" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white font-mono">
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-[11px] font-medium text-slate-400 mb-1">Time-Stop (Jours)</label>
+            <input type="number" id="cfgTimeStop" step="1" min="5" max="60" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white font-mono">
+          </div>
+          <div>
+            <label class="block text-[11px] font-medium text-slate-400 mb-1">Circuit-Breaker (%)</label>
+            <input type="number" id="cfgCircuitBreaker" step="0.5" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white font-mono">
+          </div>
+        </div>
+
+        <div class="bg-slate-950/70 p-3 rounded-lg border border-slate-800 flex items-center justify-between">
+          <div>
+            <div class="text-xs font-semibold text-white">Validation Humaine Stop / Time-Stop</div>
+            <div class="text-[11px] text-slate-400">Exiger validation avant Stop-Loss ou Time-Stop J+20 uniquement si aucun TP (TP1/TP2/TP3) n'est encore atteint.</div>
+          </div>
+          <input type="checkbox" id="cfgHumanValidation" class="w-4 h-4 accent-amber-500 rounded">
+        </div>
+
+        <div class="bg-slate-950/70 p-3 rounded-lg border border-amber-500/30 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <div>
+              <div class="text-xs font-semibold text-amber-300">🛡️ Mode Bouclier Défensif (Forcer Manuellement)</div>
+              <div class="text-[11px] text-slate-400">Bloque nouveaux T1 & Stop-Loss sans TP • Maintient ventes TP1/TP2/TP3 & achats T2/T3</div>
+            </div>
+            <input type="checkbox" id="cfgDefensiveManual" class="w-4 h-4 accent-amber-500 rounded">
+          </div>
+          <div class="flex items-center justify-between border-t border-slate-800/80 pt-2">
+            <div>
+              <div class="text-xs font-semibold text-indigo-300">⚡ Bouclier Auto sur Alerte Macro (VIX / Risk-Off)</div>
+              <div class="text-[11px] text-slate-400">Active automatiquement le Bouclier si Régime = Exception Contrarienne, VIX Exception ou Risk-Off</div>
+            </div>
+            <input type="checkbox" id="cfgDefensiveAutoMacro" class="w-4 h-4 accent-indigo-500 rounded">
+          </div>
+        </div>
+
+        <div class="border-t border-slate-800 pt-3">
+          <label class="block text-[11px] font-medium text-slate-400 mb-1">Modifier le Code PIN (Optionnel)</label>
+          <input type="password" id="cfgNewPin" placeholder="Nouveau code PIN (min 4 car.)" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white font-mono">
+        </div>
+
+        <div id="settingsSaveStatus" class="hidden text-xs p-2.5 rounded"></div>
+
+        <div class="flex items-center space-x-3 pt-2">
+          <button onclick="saveSettings()" class="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 rounded-lg text-sm transition">
+            Enregistrer les Paramètres
+          </button>
+          <button onclick="closeSettingsModal()" class="px-4 py-2.5 rounded-lg border border-slate-700 text-slate-300 hover:bg-slate-800 text-sm">
+            Fermer
+          </button>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- JAVASCRIPT LOGIC -->
+  <script>
+    let gDashboardData = null;
+    let gIsUnlocked = false;
+    let gCurrentTab = 'portfolio';
+    let gJournalFilter = 'ALL';
+
+    function switchAlpacaTab(tabName) {
+      gCurrentTab = tabName;
+      const sections = ['portfolio', 'diversification', 'journal', 'audit'];
+      sections.forEach(s => {
+        const el = document.getElementById(`section-${s}`);
+        const btn = document.getElementById(`tabBtn-${s}`);
+        const isActive = (tabName === 'all' || tabName === s);
+        if (el) {
+          if (isActive) el.classList.remove('hidden');
+          else el.classList.add('hidden');
+        }
+        if (btn) {
+          if (tabName === s) {
+            btn.className = 'px-4 py-2 rounded-lg text-xs font-bold transition flex items-center gap-2 bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm';
+          } else {
+            btn.className = 'px-4 py-2 rounded-lg text-xs font-semibold transition flex items-center gap-2 bg-slate-900/80 text-slate-400 hover:text-white border border-slate-800';
+          }
+        }
+      });
+
+      const allBtn = document.getElementById('tabBtn-all');
+      if (allBtn) {
+        allBtn.className = tabName === 'all'
+          ? 'px-3 py-1.5 rounded-lg text-[11px] font-mono font-bold transition flex items-center gap-1.5 bg-indigo-500/20 text-indigo-300 border border-indigo-500/40'
+          : 'px-3 py-1.5 rounded-lg text-[11px] font-mono transition flex items-center gap-1.5 bg-slate-900/60 text-slate-400 hover:text-slate-200 border border-slate-800';
+      }
+    }
+
+    function filterJournal(filterType) {
+      gJournalFilter = filterType;
+      const filters = ['ALL', 'WIN', 'ACTIVE_TP', 'CLOSED_ONLY', 'LOSS'];
+      filters.forEach(f => {
+        const btn = document.getElementById(`jFilter-${f}`);
+        if (!btn) return;
+        btn.className = f === filterType
+          ? 'px-2.5 py-1 rounded text-[11px] font-mono bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-bold'
+          : 'px-2.5 py-1 rounded text-[11px] font-mono bg-slate-900 text-slate-400 hover:text-white border border-slate-800';
+      });
+      if (gDashboardData && gDashboardData.stats) {
+        renderJournalEntries(gDashboardData.stats.journal_entries || []);
+      }
+    }
+
+    async function loadDashboard() {
+      try {
+        const resp = await fetch('/api/alpaca-live/dashboard');
+        const data = await resp.json();
+        if (!data.success) return;
+
+        gDashboardData = data;
+        gIsUnlocked = data.unlocked;
+
+        // Account & Balance
+        const acc = data.account || {};
+        document.getElementById('accountNumber').textContent = acc.account_number || 'N/A';
+        document.getElementById('valPortfolio').textContent = `${(acc.portfolio_value || 0).toLocaleString('fr-FR', {minimumFractionDigits: 2})} $`;
+        document.getElementById('valCash').textContent = `${(acc.cash || 0).toLocaleString('fr-FR', {minimumFractionDigits: 2})} $`;
+        document.getElementById('valBuyingPower').textContent = `${(acc.buying_power || 0).toLocaleString('fr-FR', {minimumFractionDigits: 2})} $`;
+
+        const badgeStatus = document.getElementById('badgeStatus');
+        if (acc.status === 'ACTIVE') {
+          badgeStatus.textContent = 'ACTIF';
+          badgeStatus.className = 'text-xs px-2 py-0.5 rounded font-mono font-medium bg-emerald-500/20 text-emerald-300 border border-emerald-500/30';
+        } else {
+          badgeStatus.textContent = acc.status || 'INCONNU';
+          badgeStatus.className = 'text-xs px-2 py-0.5 rounded font-mono font-medium bg-amber-500/20 text-amber-300 border border-amber-500/30';
+        }
+
+        // Config & Limits
+        const cfg = data.config || {};
+        document.getElementById('valEnvelope').textContent = `${(cfg.capital_envelope_usd || 1000).toLocaleString('fr-FR')} $`;
+        document.getElementById('valMaxAllocPct').textContent = `${cfg.max_allocation_per_trade_pct || 20}%`;
+        document.getElementById('valCircuitBreaker').textContent = `-${cfg.daily_circuit_breaker_pct || 3.0}%`;
+
+        // Kill Switch Button
+        const btnKill = document.getElementById('btnKillSwitch');
+        const lblKill = document.getElementById('killSwitchLabel');
+        if (cfg.trading_enabled) {
+          btnKill.className = 'flex items-center space-x-1.5 text-xs px-3.5 py-1.5 rounded-lg font-semibold border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-rose-500/20 hover:text-rose-300 hover:border-rose-500/40 transition';
+          lblKill.textContent = 'Trading Actif (Kill Switch Prêt)';
+        } else {
+          btnKill.className = 'flex items-center space-x-1.5 text-xs px-3.5 py-1.5 rounded-lg font-semibold border border-rose-500/60 bg-rose-500/20 text-rose-300 transition animate-pulse';
+          lblKill.textContent = '🛑 Trading Suspendu (Cliquez pour réactiver)';
+        }
+
+        // Defensive Shield Button & Banner
+        const shield = data.shield || {};
+        const btnShield = document.getElementById('btnDefensiveShield');
+        const lblShield = document.getElementById('defensiveShieldLabel');
+        const bannerShield = document.getElementById('defensiveShieldBanner');
+        if (shield.active) {
+          btnShield.className = 'flex items-center space-x-1.5 text-xs px-3.5 py-1.5 rounded-lg font-semibold border border-amber-500/60 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30 transition';
+          lblShield.textContent = shield.manual_active ? '🛡️ Bouclier Actif (Manuel)' : '🛡️ Bouclier Actif (Auto-Macro)';
+          bannerShield.classList.remove('hidden');
+          document.getElementById('shieldReasonBadge').textContent = shield.reason || 'Actif';
+          document.getElementById('shieldMacroSummary').textContent = `${shield.macro_regime || '--'} | VIX: ${shield.vix_value ?? '--'} (${shield.vix_status || '--'})`;
+        } else {
+          btnShield.className = 'flex items-center space-x-1.5 text-xs px-3.5 py-1.5 rounded-lg font-semibold border border-slate-700 bg-slate-800/80 text-slate-300 hover:border-amber-500/40 hover:text-amber-300 transition';
+          lblShield.textContent = '🛡️ Mode Bouclier (Inactif)';
+          bannerShield.classList.add('hidden');
+        }
+
+        // Clock
+        const clk = data.clock || {};
+        const clockBadge = document.getElementById('clockStatusText');
+        if (clk.is_open) {
+          clockBadge.textContent = 'Marché US : OUVERT';
+          clockBadge.className = 'text-emerald-400 font-bold';
+        } else if (clk.is_extended_hours) {
+          clockBadge.textContent = 'Horaires Élargis (TP/SL Actifs)';
+          clockBadge.className = 'text-cyan-400 font-bold';
+        } else {
+          clockBadge.textContent = 'Marché US : FERMÉ';
+          clockBadge.className = 'text-amber-400 font-medium';
+        }
+
+        // Metrics & PnL
+        const metrics = data.metrics || {};
+        document.getElementById('valPositionsCount').textContent = metrics.active_positions_count || 0;
+        document.getElementById('valTotalInvested').textContent = `${(metrics.total_invested_usd || 0).toLocaleString('fr-FR', {minimumFractionDigits: 2})} $ engagés`;
+
+        const pnlEl = document.getElementById('valTotalPnL');
+        const pnl = metrics.total_unrealized_pnl_usd || 0;
+        pnlEl.textContent = `${pnl >= 0 ? '+' : ''}${pnl.toFixed(2)} $`;
+        pnlEl.className = `text-2xl font-bold font-mono ${pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
+
+        const realizedQuick = document.getElementById('valRealizedQuick');
+        const totalRealized = metrics.total_realized_pnl_usd || 0;
+        if (realizedQuick) {
+          realizedQuick.textContent = `Réalisé: ${totalRealized >= 0 ? '+' : ''}${totalRealized.toFixed(2)} $`;
+          realizedQuick.className = `text-xs font-mono font-semibold ${totalRealized >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
+        }
+
+        // Render Performance Stats, Diversification & Journal
+        renderStats(data.stats || {});
+        renderDiversification(data.diversification || {});
+        renderJournalEntries((data.stats && data.stats.journal_entries) ? data.stats.journal_entries : []);
+
+        // Render Positions
+        renderPositions(data.positions || []);
+
+        // Render Pending Stops & Pending Tranches
+        renderPendingStops(data.positions || []);
+        renderPendingTranches(data.positions || []);
+
+        // Render Audits & Orders
+        renderAudits(data.daily_audits || []);
+        renderOrders(data.recent_orders || []);
+
+        lucide.createIcons();
+      } catch (e) {
+        console.error('Erreur chargement dashboard:', e);
+      }
+    }
+
+    function renderStats(stats) {
+      if (!stats) return;
+      const winGlobal = stats.win_rate_global_pct ?? 0;
+      const winClosed = stats.win_rate_closed_pct ?? 0;
+      const totalWin = stats.total_winning_trades ?? 0;
+      const totalLoss = stats.losing_closed_count ?? 0;
+      const activeTp = stats.active_tp_banked_count ?? 0;
+      const beCount = stats.breakeven_closed_count ?? 0;
+
+      document.getElementById('statWinRateGlobal').textContent = `${winGlobal.toFixed(1)}%`;
+      document.getElementById('statWinLossRatio').textContent = `${totalWin}G / ${totalLoss}P`;
+      document.getElementById('statWinClosedSub').textContent = `Clôturés seuls: ${winClosed.toFixed(1)}% (${stats.winning_closed_count || 0}/${stats.closed_trades_count || 0})`;
+
+      document.getElementById('statWinningCount').textContent = totalWin;
+      document.getElementById('statActiveTpCount').textContent = `(dont ${activeTp} TP actifs)`;
+      document.getElementById('statLosingCountSub').textContent = `Perdants: ${totalLoss} | BE: ${beCount}`;
+
+      const avgGainUsd = stats.avg_gain_global_usd ?? 0;
+      const avgGainPct = stats.avg_gain_global_pct ?? 0;
+      document.getElementById('statAvgGainUsd').textContent = `+${avgGainUsd.toFixed(2)} $`;
+      document.getElementById('statAvgGainPct').textContent = `(+${avgGainPct.toFixed(2)}%)`;
+
+      const avgLossUsd = stats.avg_loss_usd ?? 0;
+      const avgLossPct = stats.avg_loss_pct ?? 0;
+      document.getElementById('statAvgLossUsd').textContent = `${avgLossUsd < 0 ? '' : '-'}${Math.abs(avgLossUsd).toFixed(2)} $`;
+      document.getElementById('statAvgLossPct').textContent = `(${avgLossPct < 0 ? '' : '-'}${Math.abs(avgLossPct).toFixed(2)}%)`;
+
+      const best = stats.best_trade;
+      const worst = stats.worst_trade;
+      document.getElementById('statBestTradeSub').textContent = best ? `Max: ${best.symbol} (+${best.pnl.toFixed(2)}$)` : 'Max: --';
+      document.getElementById('statWorstTradeSub').textContent = worst ? `Pire: ${worst.symbol} (${worst.pnl >= 0 ? '+' : ''}${worst.pnl.toFixed(2)}$)` : 'Pire: --';
+
+      const pf = stats.profit_factor_global ?? 0;
+      const payoff = stats.payoff_ratio ?? 0;
+      document.getElementById('statProfitFactor').textContent = pf >= 99 ? '∞' : pf.toFixed(2);
+      document.getElementById('statPayoffRatio').textContent = `Ratio G/P: ${payoff.toFixed(2)}x`;
+      document.getElementById('statGrossWinLossSub').textContent = `+${(stats.gross_profit_global_usd || 0).toFixed(2)}$ / -${(stats.gross_loss_usd || 0).toFixed(2)}$`;
+
+      const totalRealized = stats.total_realized_pnl_usd ?? 0;
+      const expGlobal = stats.expectancy_global_usd ?? 0;
+      const totalRealEl = document.getElementById('statTotalRealizedUsd');
+      totalRealEl.textContent = `${totalRealized >= 0 ? '+' : ''}${totalRealized.toFixed(2)} $`;
+      totalRealEl.className = `text-xl font-bold font-mono ${totalRealized >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
+      document.getElementById('statExpectancySub').textContent = `Espérance: ${expGlobal >= 0 ? '+' : ''}${expGlobal.toFixed(2)} $ / op.`;
+
+      // Detailed Journal Cards
+      document.getElementById('jCardWinRate').textContent = `${winGlobal.toFixed(1)}% Global`;
+      document.getElementById('jWinClosedCount').textContent = stats.winning_closed_count ?? 0;
+      document.getElementById('jWinActiveTpCount').textContent = activeTp;
+      document.getElementById('jLossClosedCount').textContent = totalLoss;
+      document.getElementById('jTotalEvaluatedCount').textContent = stats.total_evaluated_trades ?? 0;
+
+      document.getElementById('jCardPayoff').textContent = `Ratio G/P: ${payoff.toFixed(2)}x`;
+      document.getElementById('jAvgGainDetail').textContent = `+${avgGainUsd.toFixed(2)} $ (+${avgGainPct.toFixed(2)}%)`;
+      document.getElementById('jAvgLossDetail').textContent = `${avgLossUsd < 0 ? '' : '-'}${Math.abs(avgLossUsd).toFixed(2)} $ (${avgLossPct.toFixed(2)}%)`;
+      document.getElementById('jBestTradeDetail').textContent = best ? `${best.symbol}: +${best.pnl.toFixed(2)} $` : '--';
+      document.getElementById('jWorstTradeDetail').textContent = worst ? `${worst.symbol}: ${worst.pnl >= 0 ? '+' : ''}${worst.pnl.toFixed(2)} $` : '--';
+
+      document.getElementById('jCardProfitFactor').textContent = `PF: ${pf >= 99 ? '∞' : pf.toFixed(2)}`;
+      const netClosed = stats.net_realized_closed_usd ?? 0;
+      const bankedActive = stats.banked_active_pnl_usd ?? 0;
+      const combined = stats.total_latent_plus_realized_usd ?? 0;
+      const netClosedEl = document.getElementById('jNetClosedPnl');
+      netClosedEl.textContent = `${netClosed >= 0 ? '+' : ''}${netClosed.toFixed(2)} $`;
+      netClosedEl.className = `text-sm font-bold mt-0.5 ${netClosed >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
+      document.getElementById('jBankedActivePnl').textContent = `+${bankedActive.toFixed(2)} $`;
+      document.getElementById('jTotalRealizedPnl').textContent = `${totalRealized >= 0 ? '+' : ''}${totalRealized.toFixed(2)} $`;
+      const combEl = document.getElementById('jTotalCombinedPnl');
+      combEl.textContent = `${combined >= 0 ? '+' : ''}${combined.toFixed(2)} $`;
+      combEl.className = `text-sm font-bold mt-0.5 ${combined >= 0 ? 'text-emerald-300' : 'text-rose-400'}`;
+    }
+
+    function renderDiversification(div) {
+      if (!div || !div.portfolio_value_usd) return;
+      const cashPct = Math.max(0, Math.min(100, div.cash_pct || 0));
+      const invPct = Math.max(0, Math.min(100, div.invested_pct || 0));
+
+      document.getElementById('divCashPctBadge').textContent = `Cash: ${cashPct.toFixed(1)}%`;
+      document.getElementById('divInvestedLabel').textContent = `Investi: ${(div.market_value_usd || 0).toFixed(2)} $ (${invPct.toFixed(1)}%)`;
+      document.getElementById('divCashLabel').textContent = `Liquidités: ${(div.cash_usd || 0).toFixed(2)} $ (${cashPct.toFixed(1)}%)`;
+
+      const totalBar = invPct + cashPct;
+      const invWidth = totalBar > 0 ? (invPct / totalBar) * 100 : 50;
+      const cashWidth = totalBar > 0 ? (cashPct / totalBar) * 100 : 50;
+      document.getElementById('divBarInvested').style.width = `${invWidth.toFixed(1)}%`;
+      document.getElementById('divBarCash').style.width = `${cashWidth.toFixed(1)}%`;
+
+      document.getElementById('divMarketValue').textContent = `${(div.market_value_usd || 0).toFixed(2)} $`;
+      document.getElementById('divNominalCost').textContent = `${(div.invested_cost_usd || 0).toFixed(2)} $`;
+      document.getElementById('divReservedTranches').textContent = `${(div.reserved_tranches_usd || 0).toFixed(2)} $`;
+      document.getElementById('divFreeCash').textContent = `${(div.free_cash_after_reserves_usd || 0).toFixed(2)} $`;
+      document.getElementById('divMaxLineUsd').textContent = `${(div.max_line_usd || 200).toFixed(2)} $`;
+
+      // Sectors breakdown
+      const secEl = document.getElementById('sectorBreakdownList');
+      const sectors = div.sectors || [];
+      if (sectors.length === 0) {
+        secEl.innerHTML = '<div class="text-xs text-slate-500 text-center py-6">Aucune position active.</div>';
+      } else {
+        const colors = ['bg-emerald-500', 'bg-indigo-500', 'bg-cyan-500', 'bg-amber-500', 'bg-purple-500', 'bg-rose-500'];
+        secEl.innerHTML = sectors.map((s, idx) => {
+          const barColor = colors[idx % colors.length];
+          return `
+            <div class="space-y-1">
+              <div class="flex items-center justify-between text-xs">
+                <span class="text-slate-200 font-semibold">${s.sector} <span class="text-[10px] text-slate-400 font-mono">(${s.symbols.join(', ')})</span></span>
+                <span class="font-mono text-white font-bold">${s.market_value_usd.toFixed(2)} $ (${s.pct_portfolio.toFixed(1)}%)</span>
+              </div>
+              <div class="w-full h-2 bg-slate-900 rounded-full overflow-hidden">
+                <div class="${barColor} h-full rounded-full" style="width: ${Math.min(100, s.pct_portfolio * 2)}%"></div>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      // Tranches breakdown
+      const trEl = document.getElementById('tranchesBreakdownList');
+      const tranches = (div.tranches_breakdown || []).filter(t => t.count > 0);
+      if (tranches.length === 0) {
+        trEl.innerHTML = '<div class="text-xs text-slate-500 text-center py-6">Aucune tranche active.</div>';
+      } else {
+        trEl.innerHTML = tranches.map(t => `
+          <div class="p-2.5 rounded-lg bg-slate-900/70 border border-slate-800 flex items-center justify-between text-xs font-mono">
+            <div>
+              <div class="text-slate-200 font-semibold font-sans">${t.label}</div>
+              <div class="text-[10px] text-slate-400 mt-0.5">${t.symbols.join(', ')}</div>
+            </div>
+            <div class="text-right">
+              <div class="text-white font-bold">${t.count} pos.</div>
+              <div class="text-[11px] text-emerald-400">${t.invested_usd.toFixed(2)} $</div>
+            </div>
+          </div>
+        `).join('');
+      }
+
+      // Positions allocation table
+      const tbody = document.getElementById('diversificationTableBody');
+      const allocs = div.positions_allocation || [];
+      if (allocs.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="8" class="py-6 text-center text-slate-500 font-sans">Aucune position active.</td></tr>';
+      } else {
+        tbody.innerHTML = allocs.map(a => {
+          const totalPnl = a.unrealized_pnl_usd + a.realized_pnl_usd;
+          const pnlCls = totalPnl >= 0 ? 'text-emerald-400' : 'text-rose-400';
+          const barCls = a.line_limit_usage_pct > 95 ? 'bg-rose-500' : (a.line_limit_usage_pct > 75 ? 'bg-amber-500' : 'bg-emerald-500');
+          return `
+            <tr class="hover:bg-slate-800/40 transition">
+              <td class="py-2.5 px-4 font-bold text-white">${a.symbol} <span class="text-[10px] text-slate-400 font-normal">(${a.grade})</span></td>
+              <td class="py-2.5 px-3 text-slate-300 font-sans">${a.sector}</td>
+              <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded bg-slate-800 text-[10px] text-slate-200">${a.status}</span></td>
+              <td class="py-2.5 px-3">${a.invested_usd.toFixed(2)} $</td>
+              <td class="py-2.5 px-3 font-semibold text-white">${a.market_value_usd.toFixed(2)} $</td>
+              <td class="py-2.5 px-3 text-cyan-300 font-semibold">${a.weight_portfolio_pct.toFixed(2)}%</td>
+              <td class="py-2.5 px-3">
+                <div class="flex items-center gap-2">
+                  <div class="w-20 h-1.5 bg-slate-900 rounded-full overflow-hidden">
+                    <div class="${barCls} h-full" style="width: ${Math.min(100, a.line_limit_usage_pct)}%"></div>
+                  </div>
+                  <span class="text-[11px]">${a.line_limit_usage_pct.toFixed(0)}%</span>
+                </div>
+              </td>
+              <td class="py-2.5 px-4 text-right font-bold ${pnlCls}">${totalPnl >= 0 ? '+' : ''}${totalPnl.toFixed(2)} $</td>
+            </tr>
+          `;
+        }).join('');
+      }
+    }
+
+    function renderJournalEntries(entries) {
+      const tbody = document.getElementById('closedTableBody');
+      if (!entries || entries.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="8" class="py-6 text-center text-slate-500 font-sans">Aucune opération clôturée ou TP1/TP2 encaissé pour l\'instant.</td></tr>';
+        return;
+      }
+
+      const filtered = entries.filter(e => {
+        if (gJournalFilter === 'WIN') return e.realized_pnl > 0;
+        if (gJournalFilter === 'LOSS') return e.realized_pnl < 0;
+        if (gJournalFilter === 'ACTIVE_TP') return e.is_active_runner;
+        if (gJournalFilter === 'CLOSED_ONLY') return !e.is_active_runner;
+        return true;
+      });
+
+      if (filtered.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="8" class="py-6 text-center text-slate-500 font-sans">Aucun trade ne correspond à ce filtre.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = filtered.map(c => {
+        const rPnl = parseFloat(c.realized_pnl || 0);
+        const uPnl = parseFloat(c.unrealized_pnl || 0);
+        const rPct = parseFloat(c.realized_pnl_pct || 0);
+        const pnlClass = rPnl > 0 ? 'text-emerald-400' : (rPnl < 0 ? 'text-rose-400' : 'text-slate-300');
+        const uClass = uPnl >= 0 ? 'text-cyan-400' : 'text-rose-400';
+
+        const stateBadge = c.is_active_runner
+          ? `<span class="px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 text-[10px]">Runner Actif (${c.status})</span>`
+          : `<span class="px-2 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px]">${c.closed_at ? String(c.closed_at).substring(0, 10) : 'Clôturé'}</span>`;
+
+        return `
+          <tr class="hover:bg-slate-800/30 transition">
+            <td class="py-2.5 px-4">
+              <div class="font-bold text-white">${c.symbol}</div>
+              <div class="text-[10px] text-slate-400 font-sans">${c.sector || ''}</div>
+            </td>
+            <td class="py-2.5 px-3 text-slate-400">${c.created_at ? String(c.created_at).substring(0, 10) : '--'}</td>
+            <td class="py-2.5 px-3">${stateBadge}</td>
+            <td class="py-2.5 px-3 text-slate-200 font-sans text-[11px]">${c.exit_label || c.status}</td>
+            <td class="py-2.5 px-3">${parseFloat(c.entry_price || 0).toFixed(2)} $ → ${parseFloat(c.current_price || 0).toFixed(2)} $</td>
+            <td class="py-2.5 px-3 text-slate-300">${parseFloat(c.initial_invested_est || 0).toFixed(2)} $</td>
+            <td class="py-2.5 px-3 text-right font-bold ${pnlClass}">
+              ${rPnl >= 0 ? '+' : ''}${rPnl.toFixed(2)} $ <span class="text-[10px] font-normal">(${rPct >= 0 ? '+' : ''}${rPct.toFixed(1)}%)</span>
+            </td>
+            <td class="py-2.5 px-4 text-right ${c.is_active_runner ? uClass + ' font-semibold' : 'text-slate-500'}">
+              ${c.is_active_runner ? `${uPnl >= 0 ? '+' : ''}${uPnl.toFixed(2)} $` : 'Clôturé'}
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function renderPositions(positions) {
+      const tbody = document.getElementById('positionsTableBody');
+      if (!positions || positions.length === 0) {
+        tbody.innerHTML = `
+          <tr>
+            <td colspan="10" class="py-8 text-center text-slate-500 font-sans">
+              Aucune position active sur Alpaca Live actuellement. En attente du prochain scan de marché.
+            </td>
+          </tr>
+        `;
+        return;
+      }
+
+      tbody.innerHTML = positions.map(pos => {
+        const pnl = parseFloat(pos.unrealized_pnl || 0);
+        const pnlPct = pos.entry_price > 0 ? ((pos.current_price - pos.entry_price) / pos.entry_price) * 100 : 0;
+        const pnlClass = pnl >= 0 ? 'text-emerald-400' : 'text-rose-400';
+
+        const tranches = pos.tranches_info || {};
+        const w1Pct = Math.round((parseFloat(tranches.w1) || (tranches.grade && String(tranches.grade).startsWith('AAA') ? 0.35 : 0.40)) * 100);
+        const w2Pct = Math.round((parseFloat(tranches.w2) || 0.35) * 100);
+        const w12Pct = w1Pct + w2Pct;
+
+        let statusBadge = '';
+        if (pos.status === 'OPEN_T1') {
+          statusBadge = `<span class="px-2 py-0.5 rounded bg-blue-500/20 text-blue-300 border border-blue-500/30 text-[10px]">T1 (${w1Pct}%)</span>`;
+        } else if (pos.status === 'T2_ACTIVE') {
+          statusBadge = `<span class="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-[10px]">T2 (${w12Pct}%)</span>`;
+        } else if (pos.status === 'T3_ACTIVE') {
+          statusBadge = '<span class="px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30 text-[10px]">T3 (100%)</span>';
+        } else if (pos.status === 'TP1_HIT') {
+          statusBadge = '<span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px]">TP1 HIT (BE Actif)</span>';
+        } else if (pos.status === 'TP2_HIT') {
+          statusBadge = '<span class="px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 text-[10px]">TP2 HIT (Runner TP3)</span>';
+        } else if (pos.status === 'PENDING_STOP_APPROVAL') {
+          statusBadge = '<span class="px-2 py-0.5 rounded bg-amber-500/30 text-amber-300 border border-amber-500/60 animate-pulse text-[10px]">Validation Requise</span>';
+        } else {
+          statusBadge = `<span class="px-2 py-0.5 rounded bg-slate-800 text-slate-400 text-[10px]">${pos.status}</span>`;
+        }
+
+        // Distance to TP1 & TP3 info
+        const distTP1 = pos.current_price > 0 ? (((pos.tp1_price - pos.current_price) / pos.current_price) * 100).toFixed(1) : '0';
+        const tp3Val = tranches.tp3_mm20 ? parseFloat(tranches.tp3_mm20) : null;
+        const tp2HitPrice = tranches.tp2_price_hit ? parseFloat(tranches.tp2_price_hit) : null;
+
+        let tpHtml = `
+          <div>TP1: <span class="text-emerald-400 font-semibold">${parseFloat(pos.tp1_price).toFixed(2)} $</span> ${pos.status === 'TP1_HIT' || pos.status === 'TP2_HIT' ? '✅' : `(${distTP1}%)`}</div>
+          <div class="text-[10px] text-slate-300">TP2 (+3%): <span class="font-semibold text-amber-300">${(tp2HitPrice || parseFloat(pos.tp2_price)).toFixed(2)} $</span> ${pos.status === 'TP2_HIT' ? '✅' : ''}</div>
+        `;
+        if (tp3Val && tp3Val > (tp2HitPrice || parseFloat(pos.tp2_price))) {
+          tpHtml += `<div class="text-[10px] text-cyan-300">TP3 (MM20): <span class="font-semibold">${tp3Val.toFixed(2)} $</span></div>`;
+        }
+
+        let stopLabel = '';
+        if (pos.status === 'TP1_HIT') {
+          stopLabel = '<span class="text-[10px] text-emerald-400 block font-normal">(Break-Even)</span>';
+        } else if (pos.status === 'TP2_HIT') {
+          stopLabel = '<span class="text-[10px] text-cyan-400 block font-normal">(Verrouillé TP1)</span>';
+        } else if (tranches.stop_extended_until && new Date(tranches.stop_extended_until) > new Date()) {
+          const extD = new Date(tranches.stop_extended_until).toLocaleDateString('fr-FR', {day: '2-digit', month: '2-digit'});
+          stopLabel = `<span class="text-[10px] text-amber-300 block font-normal">(Prolongé → ${extD})</span>`;
+        }
+
+        const realizedPos = parseFloat(pos.realized_pnl || 0);
+        const realizedHtml = realizedPos > 0.001
+          ? `<span class="text-emerald-400 font-bold">+${realizedPos.toFixed(2)} $</span>`
+          : (realizedPos < -0.001
+            ? `<span class="text-rose-400 font-bold">${realizedPos.toFixed(2)} $</span>`
+            : `<span class="text-slate-500">0.00 $</span>`);
+
+        return `
+          <tr class="hover:bg-slate-800/40 transition">
+            <td class="py-3 px-4 font-bold text-white text-sm flex items-center space-x-1.5">
+              <span>${pos.symbol}</span>
+            </td>
+            <td class="py-3 px-3">${statusBadge}</td>
+            <td class="py-3 px-3 font-semibold text-slate-200">${parseFloat(pos.entry_price).toFixed(2)} $</td>
+            <td class="py-3 px-3 font-bold text-white">${parseFloat(pos.current_price).toFixed(2)} $</td>
+            <td class="py-3 px-3 text-slate-300">${pos.quantity} (${parseFloat(pos.nominal_invested).toFixed(2)} $)</td>
+            <td class="py-3 px-3 ${pnlClass} font-bold">${pnl >= 0 ? '+' : ''}${pnl.toFixed(2)} $ (${pnlPct >= 0 ? '+' : ''}${pnlPct.toFixed(1)}%)</td>
+            <td class="py-3 px-3">${realizedHtml}</td>
+            <td class="py-3 px-3 text-slate-300">
+              ${tpHtml}
+            </td>
+            <td class="py-3 px-3 text-rose-400 font-semibold">
+              ${parseFloat(pos.stop_loss_price).toFixed(2)} $
+              ${stopLabel}
+            </td>
+            <td class="py-3 px-4 text-right">
+              <button onclick="approveStop('${pos.proposal_id}', 'CLOSE')" class="px-2.5 py-1 rounded bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 text-[11px] font-medium transition">
+                Clôturer
+              </button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function renderPendingStops(positions) {
+      const banner = document.getElementById('pendingStopAlert');
+      const desc = document.getElementById('pendingStopDesc');
+      const actions = document.getElementById('pendingStopActions');
+
+      const pending = positions.filter(p => p.status === 'PENDING_STOP_APPROVAL');
+      if (!pending || pending.length === 0) {
+        banner.classList.add('hidden');
+        return;
+      }
+
+      const first = pending[0];
+      const countPrefix = pending.length > 1 ? `[1/${pending.length} en attente] ` : '';
+      desc.textContent = `${countPrefix}Le titre ${first.symbol} a déclenché son alerte de sortie (Prix: ${first.current_price}$, Stop: ${first.stop_loss_price}$). Que souhaitez-vous faire ?`;
+      
+      actions.innerHTML = `
+        <button onclick="approveStop('${first.proposal_id}', 'CLOSE')" class="bg-rose-600 hover:bg-rose-500 text-white font-bold px-4 py-2 rounded-lg text-xs transition shadow">
+          Confirmer la Liquidation au Marché
+        </button>
+        <button onclick="approveStop('${first.proposal_id}', 'EXTEND')" class="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 font-semibold px-4 py-2 rounded-lg text-xs transition">
+          Prolonger le Trade (+20J)
+        </button>
+      `;
+
+      banner.classList.remove('hidden');
+    }
+
+    function renderPendingTranches(positions) {
+      const banner = document.getElementById('pendingTrancheAlert');
+      const desc = document.getElementById('pendingTrancheDesc');
+      const actions = document.getElementById('pendingTrancheActions');
+      if (!banner) return;
+
+      let found = null;
+      let tKey = 't2';
+      for (const p of (positions || [])) {
+        const ti = p.tranches_info || {};
+        if (ti.t2 && ti.t2.pending_approval && !ti.t2.executed) {
+          found = p;
+          tKey = 't2';
+          break;
+        }
+        if (ti.t3 && ti.t3.pending_approval && !ti.t3.executed) {
+          found = p;
+          tKey = 't3';
+          break;
+        }
+      }
+
+      if (!found) {
+        banner.classList.add('hidden');
+        return;
+      }
+
+      const tInfo = (found.tranches_info || {})[tKey] || {};
+      desc.textContent = `Le titre ${found.symbol} a atteint son palier ${tKey.toUpperCase()} (Cours: ${found.current_price}$ <= Cible: ${tInfo.target_price}$, Qté: ${tInfo.qty} titres). Valider l'achat de renfort ?`;
+      actions.innerHTML = `
+        <button onclick="approveTranche('${found.proposal_id}', '${tKey}', 'BUY')" class="bg-cyan-600 hover:bg-cyan-500 text-white font-bold px-4 py-2 rounded-lg text-xs transition shadow">
+          Valider l'Achat ${tKey.toUpperCase()}
+        </button>
+        <button onclick="approveTranche('${found.proposal_id}', '${tKey}', 'SKIP')" class="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 font-semibold px-4 py-2 rounded-lg text-xs transition">
+          Reporter / Ignorer
+        </button>
+      `;
+      banner.classList.remove('hidden');
+    }
+
+    function renderAudits(audits) {
+      const el = document.getElementById('auditsList');
+      if (!audits || audits.length === 0) {
+        el.innerHTML = '<div class="text-xs text-slate-500 text-center py-6">Aucun rapport d\'audit pour l\'instant.</div>';
+        return;
+      }
+
+      el.innerHTML = audits.map(a => {
+        const isOk = a.status === 'OK';
+        const badge = isOk ? '<span class="text-emerald-400 bg-emerald-950/60 border border-emerald-800/80 px-2 py-0.5 rounded text-[10px] font-bold">100% SYNCHRO</span>' : '<span class="text-rose-400 bg-rose-950/60 border border-rose-800 px-2 py-0.5 rounded text-[10px] font-bold">ANOMALIE</span>';
+        const auditDateStr = a.audit_date ? new Date(a.audit_date).toLocaleDateString('fr-FR', {day: '2-digit', month: '2-digit', year: 'numeric'}) : '--';
+        return `
+          <div class="p-3 rounded-lg bg-slate-900/60 border border-slate-800 space-y-1.5 text-xs font-mono">
+            <div class="flex items-center justify-between">
+              <span class="font-bold text-white">${auditDateStr}</span>
+              ${badge}
+            </div>
+            <div class="text-[11px] text-slate-400">
+              Positions : ${a.alpaca_positions_count} Alpaca vs ${a.local_positions_count} Base Locale | Ordres vérifiés : ${a.orders_matched_count}
+            </div>
+            <div class="text-[11px] text-slate-300 font-sans whitespace-pre-line bg-slate-950/60 p-2 rounded mt-1">
+              ${a.summary_report || 'Conformité totale.'}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderOrders(orders) {
+      const tbody = document.getElementById('ordersTableBody');
+      if (!orders || orders.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" class="py-6 text-center text-slate-500">Aucun ordre récent.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = orders.map(o => {
+        const sideClass = o.side === 'buy' ? 'text-emerald-400' : 'text-amber-400';
+        const dateStr = o.created_at ? new Date(o.created_at).toLocaleString('fr-FR', {day: '2-digit', month: '2-digit', hour: '2-digit', minute:'2-digit'}) : '--';
+        return `
+          <tr class="hover:bg-slate-800/30">
+            <td class="py-2 px-3 text-slate-400">${dateStr}</td>
+            <td class="py-2 px-3 font-bold text-white">${o.symbol}</td>
+            <td class="py-2 px-3 uppercase ${sideClass} font-semibold">${o.side}</td>
+            <td class="py-2 px-3">${o.qty}</td>
+            <td class="py-2 px-3 font-semibold text-slate-200">${o.filled_avg_price ? parseFloat(o.filled_avg_price).toFixed(2) + ' $' : 'En cours'}</td>
+            <td class="py-2 px-3">
+              <span class="px-1.5 py-0.5 rounded bg-slate-800 text-[10px]">${o.status}</span>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function renderClosedTrades(closed) {
+      const tbody = document.getElementById('closedTableBody');
+      if (!closed || closed.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="7" class="py-6 text-center text-slate-500">Aucun trade clôturé.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = closed.map(c => {
+        const pnl = parseFloat(c.realized_pnl || 0);
+        const pnlClass = pnl >= 0 ? 'text-emerald-400' : 'text-rose-400';
+        return `
+          <tr class="hover:bg-slate-800/30">
+            <td class="py-2.5 px-4 font-bold text-white">${c.symbol}</td>
+            <td class="py-2.5 px-3 text-slate-400">${c.created_at ? c.created_at.substring(0, 10) : '--'}</td>
+            <td class="py-2.5 px-3 text-slate-400">${c.closed_at ? c.closed_at.substring(0, 10) : '--'}</td>
+            <td class="py-2.5 px-3 text-slate-300 font-semibold">${c.status}</td>
+            <td class="py-2.5 px-3">${parseFloat(c.entry_price).toFixed(2)} $</td>
+            <td class="py-2.5 px-3">${parseFloat(c.nominal_invested).toFixed(2)} $</td>
+            <td class="py-2.5 px-4 text-right font-bold ${pnlClass}">${pnl >= 0 ? '+' : ''}${pnl.toFixed(2)} $</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    // ACTIONS API
+    async function triggerDailyAudit() {
+      if (!confirm('Lancer immédiatement l\'audit quotidien de réconciliation Alpaca ?')) return;
+      try {
+        const resp = await fetch('/api/alpaca-live/run-audit', {method: 'POST'});
+        const res = await resp.json();
+        if (res.success) {
+          alert('Audit terminé ! Statut : ' + res.report.status);
+          loadDashboard();
+        } else {
+          alert('Erreur audit : ' + res.error);
+        }
+      } catch (e) {
+        alert('Erreur réseau lors de l\'audit : ' + e);
+      }
+    }
+
+    async function toggleDefensiveShield() {
+      const payload = {};
+      if (!gIsUnlocked) {
+        const pin = prompt('Mode Bouclier Défensif (bloque nouveaux T1 & SL sans TP, maintient TP & T2/T3) — Saisissez votre code PIN Administrateur :');
+        if (!pin) return;
+        payload.pin = pin;
+      }
+
+      try {
+        const resp = await fetch('/api/alpaca-live/defensive-mode', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify(payload)
+        });
+        const res = await resp.json();
+        if (res.success) {
+          alert(res.message);
+          loadDashboard();
+        } else {
+          alert('Erreur : ' + res.error);
+        }
+      } catch (e) {
+        alert('Erreur réseau : ' + e);
+      }
+    }
+
+    async function toggleKillSwitch() {
+      const pin = prompt('Confirmation Kill-Switch : Saisissez votre code PIN Administrateur :');
+      if (!pin) return;
+
+      try {
+        const resp = await fetch('/api/alpaca-live/kill-switch', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({pin: pin})
+        });
+        const res = await resp.json();
+        if (res.success) {
+          alert(res.message);
+          loadDashboard();
+        } else {
+          alert('Erreur : ' + res.error);
+        }
+      } catch (e) {
+        alert('Erreur réseau : ' + e);
+      }
+    }
+
+    async function approveTranche(proposalId, trancheKey, action) {
+      const confirmText = action === 'BUY'
+        ? `Confirmer l'achat immédiat du renfort ${trancheKey.toUpperCase()} ?`
+        : `Ignorer / reporter ce renfort ${trancheKey.toUpperCase()} ?`;
+      if (!confirm(confirmText)) return;
+
+      try {
+        const resp = await fetch('/api/alpaca-live/approve-tranche', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({proposal_id: proposalId, tranche_key: trancheKey, action: action})
+        });
+        const res = await resp.json();
+        if (res.success) {
+          alert(res.message);
+          loadDashboard();
+        } else {
+          alert('Erreur : ' + res.error);
+        }
+      } catch (e) {
+        alert('Erreur réseau : ' + e);
+      }
+    }
+
+    async function approveStop(proposalId, action) {
+      const confirmText = action === 'CLOSE' ? 'Confirmer la liquidation immédiate au marché ?' : 'Prolonger la détention de 20 jours ?';
+      if (!confirm(confirmText)) return;
+
+      try {
+        const resp = await fetch('/api/alpaca-live/approve-stop', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({proposal_id: proposalId, action: action})
+        });
+        const res = await resp.json();
+        if (res.success) {
+          alert(res.message);
+          loadDashboard();
+        } else {
+          alert('Erreur : ' + res.error);
+        }
+      } catch (e) {
+        alert('Erreur réseau : ' + e);
+      }
+    }
+
+    // SETTINGS MODAL & PIN AUTH
+    function openSettingsModal() {
+      const modal = document.getElementById('settingsModal');
+      const authSec = document.getElementById('pinAuthSection');
+      const editSec = document.getElementById('settingsEditSection');
+
+      if (gIsUnlocked) {
+        authSec.classList.add('hidden');
+        editSec.classList.remove('hidden');
+        populateSettingsForm();
+      } else {
+        authSec.classList.remove('hidden');
+        editSec.classList.add('hidden');
+        document.getElementById('inputPinAuth').value = '';
+        document.getElementById('pinAuthError').classList.add('hidden');
+      }
+
+      modal.classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    function closeSettingsModal() {
+      document.getElementById('settingsModal').classList.add('hidden');
+    }
+
+    async function submitPinAuth() {
+      const pin = document.getElementById('inputPinAuth').value.trim();
+      const errEl = document.getElementById('pinAuthError');
+      errEl.classList.add('hidden');
+
+      if (!pin) {
+        errEl.textContent = 'Veuillez saisir votre code PIN.';
+        errEl.classList.remove('hidden');
+        return;
+      }
+
+      try {
+        const resp = await fetch('/api/alpaca-live/unlock-settings', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({pin: pin})
+        });
+        const res = await resp.json();
+        if (res.success) {
+          gIsUnlocked = true;
+          document.getElementById('pinAuthSection').classList.add('hidden');
+          document.getElementById('settingsEditSection').classList.remove('hidden');
+          populateSettingsForm();
+          loadDashboard();
+        } else {
+          errEl.textContent = res.error || 'Code PIN incorrect.';
+          errEl.classList.remove('hidden');
+        }
+      } catch (e) {
+        errEl.textContent = 'Erreur réseau : ' + e;
+        errEl.classList.remove('hidden');
+      }
+    }
+
+    function populateSettingsForm() {
+      if (!gDashboardData || !gDashboardData.config) return;
+      const c = gDashboardData.config;
+      document.getElementById('cfgEnvelope').value = c.capital_envelope_usd || 1000;
+      document.getElementById('cfgMaxAlloc').value = c.max_allocation_per_trade_pct || 20;
+      document.getElementById('cfgTimeStop').value = c.time_stop_days || 20;
+      document.getElementById('cfgCircuitBreaker').value = c.daily_circuit_breaker_pct || 3.0;
+      document.getElementById('cfgHumanValidation').checked = !!c.require_human_validation_for_stops;
+      document.getElementById('cfgDefensiveManual').checked = !!c.defensive_mode_manual;
+      document.getElementById('cfgDefensiveAutoMacro').checked = c.defensive_mode_auto_macro !== false;
+      document.getElementById('cfgNewPin').value = '';
+    }
+
+    async function saveSettings() {
+      const statusEl = document.getElementById('settingsSaveStatus');
+      statusEl.className = 'hidden';
+
+      const payload = {
+        capital_envelope_usd: parseFloat(document.getElementById('cfgEnvelope').value),
+        max_allocation_per_trade_pct: parseFloat(document.getElementById('cfgMaxAlloc').value),
+        time_stop_days: parseInt(document.getElementById('cfgTimeStop').value),
+        daily_circuit_breaker_pct: parseFloat(document.getElementById('cfgCircuitBreaker').value),
+        require_human_validation_for_stops: document.getElementById('cfgHumanValidation').checked,
+        defensive_mode_manual: document.getElementById('cfgDefensiveManual').checked,
+        defensive_mode_auto_macro: document.getElementById('cfgDefensiveAutoMacro').checked,
+      };
+
+      const newPin = document.getElementById('cfgNewPin').value.trim();
+      if (newPin) payload.new_pin = newPin;
+
+      try {
+        const resp = await fetch('/api/alpaca-live/update-settings', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify(payload)
+        });
+        const res = await resp.json();
+        if (res.success) {
+          statusEl.textContent = '✅ Paramètres enregistrés avec succès !';
+          statusEl.className = 'text-xs p-2.5 rounded bg-emerald-950/70 border border-emerald-800 text-emerald-300 block';
+          setTimeout(() => {
+            closeSettingsModal();
+            loadDashboard();
+          }, 1200);
+        } else {
+          statusEl.textContent = '❌ ' + (res.error || 'Erreur lors de la sauvegarde.');
+          statusEl.className = 'text-xs p-2.5 rounded bg-rose-950/70 border border-rose-800 text-rose-300 block';
+        }
+      } catch (e) {
+        statusEl.textContent = '❌ Erreur réseau : ' + e;
+        statusEl.className = 'text-xs p-2.5 rounded bg-rose-950/70 border border-rose-800 text-rose-300 block';
+      }
+    }
+
+    // Auto-refresh every 20 seconds
+    document.addEventListener('DOMContentLoaded', () => {
+      loadDashboard();
+      setInterval(loadDashboard, 20000);
+    });
+  </script>
+</body>
+</html>

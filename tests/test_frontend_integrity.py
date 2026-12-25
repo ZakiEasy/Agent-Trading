@@ -92,6 +92,38 @@ class TestFrontendIntegrity(unittest.TestCase):
                 f"L'élément id='{elem_id}' est introuvable dans index.html",
             )
 
+    def test_alpaca_live_javascript_syntax(self):
+        """Vérifie que les blocs JavaScript inline de templates/alpaca_live.html sont syntaxiquement valides."""
+        alpaca_tpl = os.path.join(
+            os.path.dirname(__file__), "..", "templates", "alpaca_live.html"
+        )
+        self.assertTrue(os.path.exists(alpaca_tpl), "templates/alpaca_live.html introuvable")
+        with open(alpaca_tpl, "r", encoding="utf-8") as f:
+            alpaca_html = f.read()
+
+        regex = re.compile(r"<script(?:\s+[^>]*)?>([\s\S]*?)</script>", re.IGNORECASE)
+        inline_scripts = [m for m in regex.findall(alpaca_html) if m.strip()]
+        self.assertGreater(
+            len(inline_scripts), 0, "Aucun script inline trouvé dans alpaca_live.html"
+        )
+
+        for idx, script in enumerate(inline_scripts):
+            tmp_path = f"/tmp/test_integrity_alpaca_script_{idx}.js"
+            with open(tmp_path, "w", encoding="utf-8") as f:
+                f.write(script)
+            try:
+                res = subprocess.run(
+                    ["node", "--check", tmp_path], capture_output=True, text=True
+                )
+                self.assertEqual(
+                    res.returncode,
+                    0,
+                    f"Erreur de syntaxe JavaScript dans alpaca_live.html (bloc {idx}) :\n{res.stderr}",
+                )
+            finally:
+                if os.path.exists(tmp_path):
+                    os.remove(tmp_path)
+
 
 if __name__ == "__main__":
     unittest.main()
